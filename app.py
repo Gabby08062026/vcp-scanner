@@ -213,11 +213,11 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import pandas_market_calendars as mcal
 
-st.set_page_config(page_title='VCP Pro 6.0', layout='wide', page_icon='📈')
+st.set_page_config(page_title='VCP Pro 6.1', layout='wide', page_icon='📈')
 st.markdown("""<style>
 .block-container{max-width:980px;padding:2.6rem .75rem 1.5rem} [data-testid="stVerticalBlock"]{gap:.5rem} .vsummary>div{padding:5px!important} .vsummary b{font-size:19px!important} .vcard{border:1px solid #dce2e8;border-radius:14px;padding:13px;margin:0 0 4px;background:var(--secondary-background-color);color:var(--text-color)} .vhead{display:flex;align-items:center;justify-content:space-between;gap:8px}.vname{font-size:17px;font-weight:750}.vmuted{font-size:12px;opacity:.72}.vprice{font-size:23px;font-weight:750;text-align:right;font-variant-numeric:tabular-nums}.vgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:10px 0}.vtrack{height:5px;background:#9299a333;border-radius:5px;overflow:hidden}.vtrack i{display:block;height:100%;border-radius:5px}.vfoot{display:flex;justify-content:space-between;gap:5px;font-size:12px;flex-wrap:wrap}.vsummary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:8px 0}.vsummary>div{border:1px solid #dce2e8;border-radius:10px;padding:8px;text-align:center}.vsummary b{display:block;font-size:21px}.vcard svg{width:75px;height:35px;flex-shrink:0} @media(max-width:640px){.vprice{font-size:19px}.vname{font-size:15px}.vcard{padding:10px}.vgrid{gap:5px}.vcard svg{width:55px}}
 </style>""",unsafe_allow_html=True)
-st.markdown('## VCP Pro 6.0')
+st.markdown('## VCP Pro 6.1')
 st.caption('日线选股 · 关键价位与交易计划 · CT · Yahoo Finance 非保证实时')
 POOLS={'大盘':'QQQ SPY IWM','科技巨头':'NVDA MSFT GOOGL AMZN META AAPL TSLA','半导体':'AVGO AMD TSM MU INTC MRVL ASML AMAT LRCX KLAC ARM QCOM','光通信':'AXTI AAOI COHR CRDO GLW LITE CIEN ANET','AI 云计算':'NBIS CRWV ORCL PLTR DELL HPE SMCI','存储':'SNDK STX WDC','医药':'XLV LLY NVO SMMT ABBV UNH AMGN MRK','防御':'KO WMT COST PG PEP','电力与数据中心':'VRT ETN GEV CEG VST PWR','网络安全':'PANW CRWD FTNT','能源':'XOM CVX COP SLB','金融':'JPM GS MS V MA','工业与航天':'CAT GE RTX RKLB','核能高波动':'OKLO SMR','软件':'CRM NOW ADBE SNOW','AI医疗':'TEM'}
 SECTORS={'XLK':'科技','SOXX':'半导体','XLV':'医药','XLF':'金融','XLE':'能源','XLU':'公用事业','XLP':'必需消费','XLY':'可选消费','XLI':'工业','XLC':'通信','XLRE':'房地产','XLB':'原材料'}
@@ -715,6 +715,41 @@ def trade_plan(entry,stop,capital,risk_pct,max_stop):
     return dict(entry=entry,stop=stop,risk_pct=pct,shares=position(entry,stop,capital,risk_pct) if pct<=max_stop else 0,targets=[entry+i*r for i in (1,2,3)])
 
 
+def readable_chart(q,sup,res,plan=None,overlay='简洁（支撑/压力）',period='5分钟',price=None):
+    q=q.dropna(subset=['Open','High','Low','Close']).sort_index().copy()
+    if q.empty: raise ValueError('无有效K线')
+    # Integer bar positions eliminate weekends, overnight and holiday gaps.
+    x=np.arange(len(q)); labels=[v.strftime('%m/%d %H:%M') if '分钟' in period else v.strftime('%Y-%m-%d') for v in q.index]
+    lo=float(q.Low.min()); hi=float(q.High.max()); pad=max((hi-lo)*.12,hi*.002); lower=lo-pad; upper=hi+pad
+    fig=make_subplots(rows=2,cols=1,shared_xaxes=True,row_heights=[.78,.22],vertical_spacing=.035)
+    fig.add_trace(go.Candlestick(x=x,open=q.Open,high=q.High,low=q.Low,close=q.Close,increasing_line_color='#16845c',decreasing_line_color='#c43e50',text=labels,hoverinfo='text+name+x+y',name='K线'),row=1,col=1)
+    fig.add_trace(go.Bar(x=x,y=q.Volume,marker_color=np.where(q.Close>=q.Open,'#16845c','#c43e50'),text=labels,name='成交量'),row=2,col=1)
+    hidden=[]; lines=[]
+    for prefix,zones,col in [('S',sup,'#16845c'),('R',res,'#c43e50')]:
+        for i,z in enumerate(zones,1):
+            tag=f'{prefix}{i}'; mid=float(z['mid']); text=f'{tag} {mid:.2f}'
+            if lower<=mid<=upper:
+                fig.add_hrect(y0=max(lower,z['low']-pad*.05),y1=min(upper,z['high']+pad*.05),fillcolor=col,opacity=.12,line_width=0,row=1,col=1)
+                lines.append((text,mid,col))
+            else: hidden.append(text)
+    if price is not None: lines.append((f'最新 {price:.2f}',price,'#3269bd'))
+    if plan:
+        for tag,v,col in [('入场',plan['entry'],'#3269bd'),('止损',plan['stop'],'#c43e50')]+[(f'TP{i}',v,'#16845c') for i,v in enumerate(plan['targets'],1)]:
+            if lower<=v<=upper: lines.append((f'{tag} {v:.2f}',v,col))
+            else: hidden.append(f'{tag} {v:.2f}')
+    for text,v,col in lines:
+        if lower<=v<=upper: fig.add_hline(y=v,line_color=col,line_dash='dot',line_width=1,row=1,col=1)
+    # Labels outside chart below, no overlapping annotations on mobile.
+    if overlay=='全部指标':
+        for n,col in [(20,'#a97826'),(50,'#8160aa')]: fig.add_trace(go.Scatter(x=x,y=q.Close.ewm(span=n,adjust=False).mean(),name=f'EMA{n}（显示区间）',line=dict(color=col,width=1)),row=1,col=1)
+    ticks=np.unique(np.linspace(0,len(q)-1,min(5,len(q)),dtype=int))
+    fig.update_xaxes(rangeslider_visible=False,showspikes=True,spikemode='across',tickmode='array',tickvals=ticks,ticktext=[labels[i] for i in ticks],row=2,col=1)
+    fig.update_xaxes(rangeslider_visible=False,showticklabels=False,row=1,col=1)
+    fig.update_yaxes(range=[lower,upper],autorange=False,tickformat='.2f',side='right',row=1,col=1)
+    fig.update_yaxes(rangemode='tozero',tickformat='.2s',side='right',row=2,col=1)
+    fig.update_layout(height=390,margin=dict(l=4,r=6,t=8,b=10),showlegend=overlay=='全部指标',legend=dict(orientation='h',y=1.04),hovermode='closest',dragmode='pan',template='plotly_white',annotations=[])
+    return fig,hidden
+
 def render_plan(expected,now,market_open,params):
     st.subheader('交易计划 · 支撑与压力')
     st.caption('仅加载所选股票及基准，Yahoo Finance 5分钟行情可能延迟；不是券商实时下单系统。')
@@ -748,34 +783,45 @@ def render_plan(expected,now,market_open,params):
     actual=trade_plan(price,stop,capital,risk_pct,params['max_stop'])
     checks={'近期完整行情':fresh,'形态/价位存在':setup,'完成K线触发':trigger,'同时段量比达标':bool(rv>=params['min_rvol']),'大盘过滤':market_ok or not params['require_market'],'追高与止损限制':bool(actual and actual['shares']>0 and entry>0 and 0<=100*(price/entry-1)<=params['max_extension'])}
     confirmed=all(checks.values()); st.markdown('**'+('BUY 研究候选（非下单）' if confirmed else 'WAIT / NO TRADE — 等待条件确认')+'**')
-    if plan:
-        shown=actual if confirmed else plan
-        st.dataframe(pd.DataFrame({'项目':['参考入场','初始止损','TP1 · 1R','TP2 · 2R','TP3 · 3R','风险幅度 %','风险预算内参考股数（未确认仅规划）'],'数值':[shown['entry'],shown['stop'],*shown['targets'],shown['risk_pct'],shown['shares']]}).round(2),hide_index=True)
-        st.caption('未确认信号不得视作买入建议。仓位未计跳空、滑点及费用。')
+    shown=actual if confirmed else plan
+    if not market_open:
+        st.info('正常交易时段已结束或尚未开始：当前为最近完整常规交易K线，不是盘后实时价。仅供复盘。')
+    elif not fresh: st.warning('常规交易时段行情过期，暂停新信号。')
+    if not confirmed: st.caption('暂不入场：'+ '、'.join(k for k,v in checks.items() if not v))
+    # Chart comes first, independent of distant theoretical targets.
+    period=st.radio('K线周期',['5分钟','15分钟','30分钟','60分钟','日线','周线','1分钟'],horizontal=True,key='plan_period')
+    overlay=st.radio('图表显示',['简洁（支撑/压力）','交易计划','全部指标'],horizontal=True,key='plan_overlay')
+    q=completed.tail(100); displayed='5分钟'
+    if period=='日线': q=d.tail(90); displayed=period
+    elif period=='周线': q=weekly(d).tail(65); displayed=period
+    elif period!='5分钟':
+        iv={'1分钟':'1m','15分钟':'15m','30分钟':'30m','60分钟':'60m'}[period]
+        try:
+            candidate=intraday((t,),'1mo' if iv=='60m' else '5d',iv)[t]
+            candidate=candidate[candidate.index+pd.Timedelta(minutes=int(iv[:-1]))<=now].tail(100)
+            if candidate.empty: raise ValueError('暂无完整K线')
+            q=candidate; displayed=period
+        except Exception: st.warning('该周期获取失败，显示5分钟图。')
+    st.caption(f'{displayed} · K线红跌绿涨；红色区为压力，绿色区为支撑。横轴只保留有行情的K线。')
+    fig,hidden=readable_chart(q,sup,res,shown if overlay!='简洁（支撑/压力）' else None,overlay,displayed,price if '分钟' in displayed else None)
+    st.plotly_chart(fig,use_container_width=True,config={'displaylogo':False,'scrollZoom':False,'responsive':True})
+    if hidden: st.caption('图外价位（不拉伸K线）：'+' · '.join(hidden))
+    st.markdown('**价格在哪里？**')
+    def zone_text(z): return f'${z["low"]:.2f}–${z["high"]:.2f}' if z['high']>z['low'] else f'${z["mid"]:.2f}'
+    for label,zones in [('压力',res),('支撑',sup)]:
+        for i,z in enumerate(zones,1):
+            st.markdown(f'**{label}{i}：{zone_text(z)}** · {z["touches"]}个聚合点')
+    st.caption('价位来自日线及5分钟结构；聚合点不等于独立测试次数。切换图表周期不改变策略周期。')
+    st.markdown('**参考交易计划**')
+    if shown:
+        st.markdown(f'**入场 ${shown["entry"]:.2f} · 止损 ${shown["stop"]:.2f}**')
+        st.write(f'风险距离 {shown["risk_pct"]:.2f}% · 参考股数 {shown["shares"] if confirmed else 0}股')
+        if shown['risk_pct']>params['max_stop']: st.warning('止损距离超过策略风险上限，该计划不适合当前风险设置。')
+        for i,v in enumerate(shown['targets'],1): st.write(f'目标{i}（{i}R）：${v:.2f}')
+        st.caption('目标为理论R倍数，并非预测价格；未确认时不提供可执行仓位。')
     else: st.info('未识别有效交易计划')
     with st.expander('入场条件详情'):
         for k,v in checks.items(): st.write(('✅ ' if v else '— ')+k)
-    period=st.radio('图表',['5分钟','日线','周线','1分钟','15分钟','30分钟','60分钟'],horizontal=True,key='plan_period')
-    q=completed.tail(160)
-    if period=='日线': q=d.tail(160)
-    elif period=='周线': q=weekly(d).tail(120)
-    elif period!='5分钟':
-        iv={'1分钟':'1m','15分钟':'15m','30分钟':'30m','60分钟':'60m'}[period]
-        try: q=intraday((t,),'1mo' if iv=='60m' else '5d',iv)[t].tail(160)
-        except Exception: st.warning('该周期获取失败，显示5分钟图。')
-    fig=go.Figure(go.Candlestick(x=q.index,open=q.Open,high=q.High,low=q.Low,close=q.Close,name=period))
-    for label,zones,col in [('S',sup,'#26976d'),('R',res,'#c44d5e')]:
-        for i,z in enumerate(zones,1):
-            fig.add_hrect(y0=z['low']-atr*.025,y1=z['high']+atr*.025,fillcolor=col,opacity=.12,line_width=0)
-            fig.add_hline(y=z['mid'],line_color=col,line_dash='dot',annotation_text=f'{label}{i} {z["mid"]:.2f}')
-    if plan:
-        for label,val,col in [('ENTRY',shown['entry'],'#397dc4'),('SL',shown['stop'],'#c44d5e')]+[(f'TP{i}',v,'#26976d') for i,v in enumerate(shown['targets'],1)]: fig.add_hline(y=val,line_color=col,line_dash='dash',annotation_text=f'{label} {val:.2f}')
-    if confirmed and period=='5分钟': fig.add_trace(go.Scatter(x=[stamp],y=[price],mode='markers+text',text=['BUY候选'],textposition='top center',marker=dict(symbol='triangle-up',size=13,color='blue')))
-    fig.update_layout(height=460,margin=dict(l=5,r=10,t=10,b=5),xaxis_rangeslider_visible=False); st.plotly_chart(fig,use_container_width=True)
-    st.markdown('**支撑与压力区间**'); rows=[]
-    for label,zones in [('S',sup),('R',res)]:
-        for i,z in enumerate(zones,1): rows.append([f'{label}{i}',z['low'],z['high'],z['touches'],z['sources']])
-    st.dataframe(pd.DataFrame(rows,columns=['位置','下沿','上沿','聚合点数','依据']).round(2),hide_index=True)
     with st.expander('更多关键价位 / VWAP / ORB / 成交量分布'):
         st.dataframe(pd.DataFrame(refs.items(),columns=['指标','价格']).round(2),hide_index=True); st.caption('POC/VAH/VAL按分钟K线典型价格分桶估算，并非真实逐笔成交分布。')
     with st.expander('已有持仓管理'):
