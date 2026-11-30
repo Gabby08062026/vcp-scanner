@@ -10,19 +10,23 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from engine import evaluate, indicators, position, DEFAULT_WEIGHTS
 
-st.set_page_config(page_title='VCP Pro 4.0', layout='wide', page_icon='📈')
+st.set_page_config(page_title='VCP Pro 4.1', layout='wide', page_icon='📈')
 st.markdown("""<style>
 .block-container{max-width:980px;padding:2.6rem .75rem 1.5rem} [data-testid="stVerticalBlock"]{gap:.5rem} .vsummary>div{padding:5px!important} .vsummary b{font-size:19px!important} .vcard{border:1px solid #dce2e8;border-radius:14px;padding:13px;margin:0 0 4px;background:var(--secondary-background-color);color:var(--text-color)} .vhead{display:flex;align-items:center;justify-content:space-between;gap:8px}.vname{font-size:17px;font-weight:750}.vmuted{font-size:12px;opacity:.72}.vprice{font-size:23px;font-weight:750;text-align:right;font-variant-numeric:tabular-nums}.vgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:10px 0}.vtrack{height:5px;background:#9299a333;border-radius:5px;overflow:hidden}.vtrack i{display:block;height:100%;border-radius:5px}.vfoot{display:flex;justify-content:space-between;gap:5px;font-size:12px;flex-wrap:wrap}.vsummary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:8px 0}.vsummary>div{border:1px solid #dce2e8;border-radius:10px;padding:8px;text-align:center}.vsummary b{display:block;font-size:21px}.vcard svg{width:75px;height:35px;flex-shrink:0} @media(max-width:640px){.vprice{font-size:19px}.vname{font-size:15px}.vcard{padding:10px}.vgrid{gap:5px}.vcard svg{width:55px}}
 </style>""",unsafe_allow_html=True)
-st.markdown('## VCP Pro 4.0')
+st.markdown('## VCP Pro 4.1')
 st.caption('日线选股 · 盘中监控 · CT · 行情可能延迟')
-POOLS={'大盘':'QQQ SPY IWM','科技巨头':'NVDA MSFT GOOGL AMZN META AAPL TSLA','半导体':'AVGO AMD TSM MU INTC MRVL','光通信':'AXTI AAOI COHR CRDO GLW','AI 云计算':'NBIS CRWV ORCL','存储':'SNDK STX WDC','医药':'XLV LLY NVO SMMT','防御':'KO WMT COST'}
+POOLS={'大盘':'QQQ SPY IWM','科技巨头':'NVDA MSFT GOOGL AMZN META AAPL TSLA','半导体':'AVGO AMD TSM MU INTC MRVL ASML AMAT LRCX KLAC ARM QCOM','光通信':'AXTI AAOI COHR CRDO GLW LITE CIEN ANET','AI 云计算':'NBIS CRWV ORCL PLTR DELL HPE SMCI','存储':'SNDK STX WDC','医药':'XLV LLY NVO SMMT ABBV UNH AMGN MRK','防御':'KO WMT COST PG PEP','电力与数据中心':'VRT ETN GEV CEG VST PWR','网络安全':'PANW CRWD FTNT','能源':'XOM CVX COP SLB','金融':'JPM GS MS V MA','工业与航天':'CAT GE RTX RKLB','核能高波动':'OKLO SMR','软件':'CRM NOW ADBE SNOW'}
 SECTORS={'XLK':'科技','SOXX':'半导体','XLV':'医药','XLF':'金融','XLE':'能源','XLU':'公用事业','XLP':'必需消费','XLY':'可选消费','XLI':'工业','XLC':'通信','XLRE':'房地产','XLB':'原材料'}
 NY='America/New_York'
 CT='America/Chicago'
 NAMES=dict(zip('QQQ SPY IWM NVDA MSFT GOOGL AMZN META AAPL TSLA AVGO AMD TSM MU INTC MRVL AXTI AAOI COHR CRDO GLW NBIS CRWV ORCL SNDK STX WDC XLV LLY NVO SMMT KO WMT COST'.split(),'纳指ETF 标普ETF 罗素ETF 英伟达 微软 谷歌 亚马逊 Meta 苹果 特斯拉 博通 超威 台积电 美光 英特尔 迈威尔 AXT 应用光电 相干 Credo 康宁 Nebius CoreWeave 甲骨文 闪迪 希捷 西部数据 医疗ETF 礼来 诺和诺德 Summit 可口可乐 沃尔玛 好市多'.split()))
+NAMES.update(dict(zip('ASML AMAT LRCX KLAC ARM QCOM LITE CIEN ANET PLTR DELL HPE SMCI ABBV UNH AMGN MRK PG PEP VRT ETN GEV CEG VST PWR PANW CRWD FTNT XOM CVX COP SLB JPM GS MS V MA CAT GE RTX RKLB OKLO SMR CRM NOW ADBE SNOW'.split(),'阿斯麦 应用材料 泛林 科磊 安谋 高通 Lumentum Ciena Arista Palantir 戴尔 慧与 超微电脑 艾伯维 联合健康 安进 默沙东 宝洁 百事 Vertiv 伊顿 GE Vernova Constellation Vistra Quanta PaloAlto CrowdStrike Fortinet 埃克森美孚 雪佛龙 康菲 斯伦贝谢 摩根大通 高盛 摩根士丹利 Visa 万事达 卡特彼勒 GE航空 雷神 RocketLab Oklo NuScale 赛富时 ServiceNow Adobe Snowflake'.split())))
+
 EXTRA={'趋势':15,'相对强度':15,'VCP结构':15,'成交量':12,'ATR':8,'布林带':8,'价格结构':7,'突破量比':5,'VWAP':5,'MACD':4,'RSI':3,'板块强弱':3}
 SECTOR_ETF={'科技巨头':'XLK','半导体':'SOXX','光通信':'XLK','AI 云计算':'XLK','存储':'SOXX','医药':'XLV','防御':'XLP','大盘':'SPY'}
+SECTOR_ETF.update({'电力与数据中心':'XLI','网络安全':'XLK','能源':'XLE','金融':'XLF','工业与航天':'XLI','核能高波动':'XLU','软件':'XLK'})
+
 def extended_indicators(raw):
     d=indicators(raw); c=d.Close; h=d.High; l=d.Low; v=d.Volume
     up=h.diff(); down=-l.diff(); plus=up.where((up>down)&(up>0),0.); minus=down.where((down>up)&(down>0),0.)
@@ -53,10 +57,13 @@ def spark(s, col):
 
 with st.sidebar:
     st.header('扫描设置')
-    groups=st.multiselect('板块',list(POOLS),default=['大盘','科技巨头','半导体','AI 云计算','光通信'])
+    preset=st.selectbox('股票池',['重点观察（默认）','全行业覆盖','自定义板块'])
+    defaults=['大盘','科技巨头','半导体','AI 云计算','光通信','存储','电力与数据中心','能源']
+    groups=st.multiselect('板块',list(POOLS),default=list(POOLS) if preset=='全行业覆盖' else defaults,key='pool_'+preset)
+    st.caption('全行业扫描请求较多，建议使用180秒以上刷新。')
     custom=st.text_input('添加股票代码（空格或逗号）')
     benchmark=st.selectbox('相对强度基准',['QQQ','SPY'])
-    interval=st.selectbox('刷新间隔（秒）',[0,60,180,300,900],index=1)
+    interval=st.selectbox('刷新间隔（秒）',[0,60,180,300,900],index=2)
     weights=DEFAULT_WEIGHTS.copy()
     with st.expander('十二维综合评分权重'):
         extra_weights={k:st.slider(k,0,40,v,1,key='w_'+k) for k,v in EXTRA.items()}
@@ -72,7 +79,8 @@ with st.sidebar:
     risk_pct=st.number_input('单笔风险 %',.1,2.,.5,.1)
     if st.button('立即刷新'): st.cache_data.clear(); st.rerun()
 fav=[t for t in favorites.upper().replace(',',' ').split() if re.fullmatch(r'[A-Z0-9.^=-]{1,12}',t)]
-symbols=[t for t in dict.fromkeys(' '.join(POOLS[g] for g in groups).split()+custom.upper().replace(',',' ').split()+fav) if re.fullmatch(r'[A-Z0-9.^=-]{1,12}',t)][:50]
+symbols=[t for t in dict.fromkeys(' '.join(POOLS[g] for g in groups).split()+custom.upper().replace(',',' ').split()+fav) if re.fullmatch(r'[A-Z0-9.^=-]{1,12}',t)]
+if len(symbols)>120: st.error('最多扫描120只；请减少股票数量。'); st.stop()
 if not symbols or not sum(extra_weights.values()): st.warning('请选择股票并设置非零权重。'); st.stop()
 
 @st.cache_data(ttl=300,show_spinner=False)
@@ -149,7 +157,7 @@ def scores(r):
 
 @st.fragment(run_every=interval or None)
 def dashboard():
-    now=pd.Timestamp.now(tz=NY); tickers=tuple(dict.fromkeys(symbols+[benchmark,'QQQ','SPY','^VIX','SOXX','XLK','XLV','XLP']))
+    now=pd.Timestamp.now(tz=NY); tickers=tuple(dict.fromkeys(symbols+[benchmark,'QQQ','SPY','^VIX']+list(SECTORS)))
     try: data=daily(tickers)
     except Exception as e: st.error(f'日线读取失败：{e}'); return
     try: live=intraday(tickers)
@@ -187,17 +195,18 @@ def dashboard():
             bounded=lambda a: float(np.clip(a,0,100)) if np.isfinite(a) else np.nan
             factors={'趋势':r['trend'],'相对强度':r['rs'],'VCP结构':bounded(35*len(r['pairs'])),'成交量':r['scores']['成交量'],'ATR':bounded(100*(1.5-r['atr_ratio'])),'布林带':bounded(100*(1.5-r['bbw_ratio'])),'价格结构':r['scores']['价格结构'],'突破量比':bounded(50*rv/min_rvol),'VWAP':bounded(50+500*(price/vwap-1)) if vwap>0 else np.nan,'MACD':bounded(50+1000*z.MACDhist/z.Close),'RSI':bounded(z.RSI),'板块强弱':bounded(50+3*sector_rs)}
             den=sum(extra_weights[k] for k,v in factors.items() if np.isfinite(v)); composite=sum(extra_weights[k]*v for k,v in factors.items() if np.isfinite(v))/den if den else np.nan
-            results[t]=dict(factors=factors,composite=composite,coverage=den/sum(extra_weights.values()),vwap=vwap,r=r,close=close,price=price,stamp=stamp,change=change,rv=rv,status=status,entry=entry,checks=checks,risk=risk,dist=dist,fresh=fresh)
+            results[t]=dict(sector_rs=sector_rs,factors=factors,composite=composite,coverage=den/sum(extra_weights.values()),vwap=vwap,r=r,close=close,price=price,stamp=stamp,change=change,rv=rv,status=status,entry=entry,checks=checks,risk=risk,dist=dist,fresh=fresh)
         except Exception as e: failures.append(f'{t}: {e}')
-    if failures: st.caption('未分析：'+'；'.join(failures))
+    if failures:
+        with st.expander(f'未分析 {len(failures)} 只（数据缺失或不足）'): st.write('；'.join(failures))
     if not results: st.error('暂无可分析标的'); return
     def stat(label,value): return f'<div><span class="vmuted">{label}</span><b>{value}</b></div>'
     market_cards=[]
     for t in ['QQQ','SPY','^VIX']:
-        q=session_bars(live.get(t)); market_cards.append(stat(t,fmt(float(q.Close.iloc[-1])) if q is not None else '—'))
+        q=session_bars(live.get(t)); market_cards.append(stat(t,fmt(float(q.Close.iloc[-1])) if q is not None else '—') .replace('</div>',f'<span class="vmuted">{stamp_ct(q.index[-1]) if q is not None else "无行情"}</span></div>'))
     st.markdown('<div class="vsummary">'+''.join(market_cards)+'</div>',unsafe_allow_html=True)
-    st.markdown('<div class="vsummary">'+stat('扫描',len(results))+stat('接近突破',sum(x['status']=='接近突破' for x in results.values()))+stat('突破候选',sum(x['status']=='盘中突破候选' for x in results.values()))+'</div>',unsafe_allow_html=True)
-    st.caption('最近5分钟K线价（可能未完成），非逐笔实时；日线仅使用已完成交易日，评分不是胜率。')
+    st.markdown('<div class="vsummary">'+stat('扫描',f'{len(results)}/{len(symbols)}')+stat('接近突破',sum(x['status']=='接近突破' for x in results.values()))+stat('突破候选',sum(x['status']=='盘中突破候选' for x in results.values()))+'</div>',unsafe_allow_html=True)
+    st.caption('最近5分钟K线价（可能未完成），非逐笔实时；日线保守排除纽约当天，评分不是胜率。')
     tab1,tab2,tab3=st.tabs(['看板','个股详情','板块轮动'])
     with tab1:
         counts=[sum(lo<=x['r']['trend']<hi for x in results.values()) for lo,hi in [(80,101),(65,80),(45,65),(25,45),(0,25)]]
@@ -206,9 +215,9 @@ def dashboard():
         dist_bars=''.join(f'<i style="flex:{v};background:{c}"></i>' for v,c in zip(counts,colors) if v)
         st.markdown(f'<div class="vcard"><div class="vmuted">自选池趋势分布 · 非做空信号</div><div style="display:flex;justify-content:space-between;margin:6px 0">{dist_labels}</div><div style="display:flex;height:6px;border-radius:5px;overflow:hidden">{dist_bars}</div></div>',unsafe_allow_html=True)
         group=st.pills('板块',['全部','自选']+list(POOLS),default='全部',label_visibility='collapsed') or '全部'
-        sort=st.pills('排序',['综合','趋势','VCP','盘中入场','涨跌幅'],default='综合',label_visibility='collapsed') or '综合'; filt=st.multiselect('过滤状态',list(dict.fromkeys(x['status'] for x in results.values())),placeholder='全部状态',label_visibility='collapsed')
+        sort=st.pills('排序',['综合','趋势','VCP','盘中入场','涨跌幅','板块强弱'],default='综合',label_visibility='collapsed') or '综合'; filt=st.multiselect('过滤状态',list(dict.fromkeys(x['status'] for x in results.values())),placeholder='全部状态',label_visibility='collapsed')
         def key(t):
-            x=results[t]; v={'综合':x['composite'],'趋势':x['r']['trend'],'VCP':x['r']['shape'],'盘中入场':x['entry'],'涨跌幅':x['change']}[sort]; return v if pd.notna(v) else -1e9
+            x=results[t]; v={'综合':x['composite'],'趋势':x['r']['trend'],'VCP':x['r']['shape'],'盘中入场':x['entry'],'涨跌幅':x['change'],'板块强弱':x['sector_rs']}[sort]; return v if pd.notna(v) else -1e9
         for t in sorted(results,key=key,reverse=True):
             x=results[t]; r=x['r']
             if filt and x['status'] not in filt: continue
@@ -220,7 +229,7 @@ def dashboard():
                 bars+=f'<div><span class="vmuted">{label}</span> <b style="color:{c};font-size:13px">{fmt(v) if not np.isfinite(v) else round(v)}</b><div class="vtrack"><i style="width:{width}%;background:{c}"></i></div></div>'
             gap=100*(r['pivot']/x['price']-1) if x['price']>0 else np.nan
             q=session_bars(live.get(t)); name=html.escape(NAMES.get(t,'')); sym=html.escape(t)
-            st.markdown(f'<div class="vcard"><div class="vhead"><div><div class="vname">{sym} {name}</div><div class="vmuted">{x["status"]}</div></div>{spark(q,col)}<div><div class="vprice">{fmt(x["price"])}</div><div style="text-align:right;color:{col};font-size:13px">{ch}</div></div></div><div class="vgrid">{bars}</div><div class="vfoot"><span>Pivot {fmt(r["pivot"])}</span><span>距Pivot {fmt(gap)}%</span><span>量比 {fmt(x["rv"])}</span></div><div class="vmuted">{stamp_ct(x["stamp"])} · 评分覆盖 {x["coverage"]:.0%}</div></div>',unsafe_allow_html=True)
+            st.markdown(f'<div class="vcard"><div class="vhead"><div><div class="vname">{sym} {name}</div><div class="vmuted">{x["status"]}</div></div>{spark(q,col)}<div><div class="vprice">{fmt(x["price"])}</div><div style="text-align:right;color:{col};font-size:13px">{ch}</div></div></div><div class="vgrid">{bars}</div><div class="vfoot"><span>Pivot {fmt(r["pivot"])}</span><span>距Pivot {fmt(gap)}%</span><span>量比 {fmt(x["rv"])}</span></div><div class="vmuted">{stamp_ct(x["stamp"])} · 评分覆盖 {x["coverage"]:.0%} · 相对行业20日 {fmt(x["sector_rs"])}%</div></div>',unsafe_allow_html=True)
             with st.expander(f'{t} 展开分析'):
                 st.write(' · '.join(('✓ ' if v else '✗ ')+k for k,v in x['checks'].items()))
                 st.write('收缩幅度：'+(' / '.join(f'{p["depth"]:.1f}%' for p in r['pairs']) or '未识别'))
@@ -304,5 +313,10 @@ def dashboard():
         st.markdown('<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px">'+''.join(tiles)+'</div>',unsafe_allow_html=True)
         st.dataframe(pd.DataFrame(rows,columns=['板块','ETF','涨跌幅%','相对SPY%']).sort_values('相对SPY%',ascending=False).round(2),hide_index=True)
         st.caption('当日数据缺失时显示空值；5/20/60日使用已完成日线。')
+        ranked=pd.DataFrame(rows,columns=['板块','ETF','涨跌幅%','相对SPY%']).dropna(subset=['相对SPY%']).sort_values('相对SPY%',ascending=False)
+        if not ranked.empty:
+            st.markdown('**当前周期相对强势板块**')
+            st.write(' · '.join(f'{r.板块} {r.ETF} ({r["相对SPY%"]:+.2f}%)' for _,r in ranked.head(3).iterrows()))
+        st.caption('仅按ETF相对收益排名，不构成入场信号。')
 
 dashboard()
