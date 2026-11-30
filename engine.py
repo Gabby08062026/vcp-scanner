@@ -33,8 +33,8 @@ def swings(d, window=3, lookback=100):
         if a[0]=='H' and b[0]=='L' and a[1]>b[1]>0: pairs.append({'high':a[1],'low':b[1],'high_date':a[2],'low_date':b[2],'depth':100*(a[1]-b[1])/a[1]})
     return pairs
 
-def evaluate(raw, benchmark, weights=None, min_rvol=1.5, max_depth=8., max_stop=8., max_extension=3., atr_buffer=.25, market_ok=True, require_market=True, min_shape=65.):
-    d=indicators(raw); b=benchmark.Close.sort_index(); weights=weights or DEFAULT_WEIGHTS
+def evaluate(raw, benchmark, weights=None, min_rvol=1.5, max_depth=8., max_stop=8., max_extension=3., atr_buffer=.25, market_ok=True, require_market=True, min_shape=65., min_pairs=2, min_checks=7, max_dry=.85, max_vol_ratio=1., min_rs=0., prepared=False):
+    d=raw if prepared else indicators(raw); b=benchmark.Close.sort_index(); weights=weights or DEFAULT_WEIGHTS
     if len(d)<252: raise ValueError('至少需要252根完整日线')
     if not np.isfinite(d.iloc[-1][['SMA200','ATR','BBW','RVOL']].astype(float)).all(): raise ValueError('指标数据不完整或成交量无效')
     x=d.iloc[-1]; p=d.iloc[-2]; c=float(x.Close); base=d.iloc[:-1]; z=base.iloc[-1]; bc=float(z.Close); hi=float(base.High.tail(252).max()); lo=float(base.Low.tail(252).min())
@@ -58,13 +58,23 @@ def evaluate(raw, benchmark, weights=None, min_rvol=1.5, max_depth=8., max_stop=
     # Shape component scores use a more interpretable 100-point scale.
     contraction=clip(35*min(len(pairs)/3,1)+25*clip((1.25-atr_ratio)*100)/100+25*clip((1.25-bbw_ratio)*100)/100+15*bool(last and last['depth']<=max_depth))
     volume=clip(100*(1.4-dry)); structure=clip(40*bool(fresh)+30*bool(len(pairs)>=2)+30*bool(last and 0<=100*(pivot-bc)/pivot<=10))
-    scores={'趋势':100*sum(checks)/len(checks),'相对强度':rs,'波动收缩':contraction,'成交量':volume,'价格结构':structure}
+    # Continuous strength is separate from binary eligibility. All inputs known on signal day.
+    def soft(v,scale): return float(50+49*np.tanh(v/scale)) if np.isfinite(v) else 50.
+    slope=100*(z.SMA50/base.SMA50.iloc[-21]-1)
+    up=base.High.diff(); down=-base.Low.diff(); tr=base.ATR.replace(0,np.nan)
+    plus=100*up.where((up>down)&(up>0),0).ewm(alpha=1/14,adjust=False).mean()/tr
+    minus=100*down.where((down>up)&(down>0),0).ewm(alpha=1/14,adjust=False).mean()/tr
+    dx=100*(plus-minus).abs()/(plus+minus).replace(0,np.nan)
+    adx=dx.ewm(alpha=1/14,adjust=False).mean().iloc[-1]
+    parts={'均线排列':100*sum(checks)/7,'均线斜率':soft(slope,5),'RS20':soft(rel[20],10),'RS60':soft(rel[60],20),'RS120':soft(rel[120],35),'高低点结构':soft(100*(base.Low.tail(20).min()/base.Low.iloc[-40:-20].min()-1),10),'ADX/DMI':soft(np.sign(plus.iloc[-1]-minus.iloc[-1])*adx,30),'距52周高点':clip(100*bc/hi),'回调抗跌':soft(100*(bc/base.Close.tail(20).max()-1)-100*(aligned.bench.tail(20).iloc[-1]/aligned.bench.tail(20).max()-1),8)}
+    tw=[15,15,15,15,10,10,10,5,5]; trend=sum(v*w for v,w in zip(parts.values(),tw))/100
+    scores={'趋势':trend,'相对强度':rs,'波动收缩':contraction,'成交量':volume,'价格结构':structure}
     total=sum(weights[k]*scores[k] for k in scores)/sum(weights.values()) if sum(weights.values())>0 else np.nan
     shape=(contraction*0.45+volume*.30+structure*.25)
     stop=support-atr_buffer*float(z.ATR) if last else np.nan
     risk=100*(c-stop)/c if last else np.nan; dist=100*(c/pivot-1) if last else np.nan
-    trend_ok=all(checks) and rel[60]>0 and c>x.SMA50
-    setup=bool(trend_ok and fresh and len(pairs)>=2 and last['depth']<=max_depth and dry<=.85 and atr_ratio<1 and bbw_ratio<1 and shape>=min_shape)
+    trend_ok=sum(checks)>=min_checks and rel[60]>min_rs and c>x.SMA50
+    setup_checks={'趋势模板':sum(checks)>=min_checks and c>x.SMA50,'相对强度':rel[60]>min_rs,'有效收缩及支撑':bool(fresh and len(pairs)>=min_pairs and last['depth']<=max_depth),'缩量':dry<=max_dry,'ATR/布林带收缩':atr_ratio<max_vol_ratio and bbw_ratio<max_vol_ratio,'形态分':shape>=min_shape}; setup=all(setup_checks.values())
     crossed=bool(last and p.Close<=pivot and c>pivot); confirmed=bool(crossed and x.RVOL>=min_rvol)
     risk_ok=bool(last and stop>0 and 0<risk<=max_stop and 0<=dist<=max_extension)
     allowed=market_ok or not require_market
@@ -76,7 +86,7 @@ def evaluate(raw, benchmark, weights=None, min_rvol=1.5, max_depth=8., max_stop=
     elif setup and -3<=dist<=0: status='接近Pivot'
     elif setup: status='形态观察'
     else: status='未达条件'
-    return {'price':c,'change':100*(c/p.Close-1),'trend':scores['趋势'],'rs':rs,'shape':shape,'entry':entry,'total':total,'scores':scores,'checks':checks,'entry_checks':entry_checks,'rel':rel,'pairs':pairs,'pivot':pivot,'support':support,'stop':stop,'risk':risk,'dist':dist,'target':c+3*(c-stop) if last and c>stop else np.nan,'status':status,'dry':dry,'atr_ratio':atr_ratio,'bbw_ratio':bbw_ratio,'date':d.index[-1],'data':d,'setup':setup}
+    return {'price':c,'change':100*(c/p.Close-1),'trend':scores['趋势'],'rs':rs,'shape':shape,'entry':entry,'total':total,'scores':scores,'checks':checks,'entry_checks':entry_checks,'rel':rel,'pairs':pairs,'pivot':pivot,'support':support,'stop':stop,'risk':risk,'dist':dist,'target':c+3*(c-stop) if last and c>stop else np.nan,'status':status,'dry':dry,'atr_ratio':atr_ratio,'bbw_ratio':bbw_ratio,'date':d.index[-1],'data':d,'setup':setup,'setup_checks':setup_checks,'trend_parts':parts}
 
 def position(entry,stop,capital,risk_pct):
     if not (entry>stop>0 and capital>0 and risk_pct>0): return 0
