@@ -8,16 +8,16 @@ import pandas as pd
 import streamlit as st
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
-from engine import evaluate, indicators, position, DEFAULT_WEIGHTS
+from engine import evaluate, indicators, position, DEFAULT_WEIGHTS, tracked_latest
 from research import backtest, stats
 import pandas_market_calendars as mcal
 
-st.set_page_config(page_title='VCP Pro 5.1', layout='wide', page_icon='📈')
+st.set_page_config(page_title='VCP Pro 5.2', layout='wide', page_icon='📈')
 st.markdown("""<style>
 .block-container{max-width:980px;padding:2.6rem .75rem 1.5rem} [data-testid="stVerticalBlock"]{gap:.5rem} .vsummary>div{padding:5px!important} .vsummary b{font-size:19px!important} .vcard{border:1px solid #dce2e8;border-radius:14px;padding:13px;margin:0 0 4px;background:var(--secondary-background-color);color:var(--text-color)} .vhead{display:flex;align-items:center;justify-content:space-between;gap:8px}.vname{font-size:17px;font-weight:750}.vmuted{font-size:12px;opacity:.72}.vprice{font-size:23px;font-weight:750;text-align:right;font-variant-numeric:tabular-nums}.vgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:10px 0}.vtrack{height:5px;background:#9299a333;border-radius:5px;overflow:hidden}.vtrack i{display:block;height:100%;border-radius:5px}.vfoot{display:flex;justify-content:space-between;gap:5px;font-size:12px;flex-wrap:wrap}.vsummary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:8px 0}.vsummary>div{border:1px solid #dce2e8;border-radius:10px;padding:8px;text-align:center}.vsummary b{display:block;font-size:21px}.vcard svg{width:75px;height:35px;flex-shrink:0} @media(max-width:640px){.vprice{font-size:19px}.vname{font-size:15px}.vcard{padding:10px}.vgrid{gap:5px}.vcard svg{width:55px}}
 </style>""",unsafe_allow_html=True)
-st.markdown('## VCP Pro 5.1')
-st.caption('日线选股 · 盘中监控 · CT · 行情可能延迟')
+st.markdown('## VCP Pro 5.2')
+st.caption('日线选股 · 锁定形态后独立突破 · CT · 行情可能延迟')
 POOLS={'大盘':'QQQ SPY IWM','科技巨头':'NVDA MSFT GOOGL AMZN META AAPL TSLA','半导体':'AVGO AMD TSM MU INTC MRVL ASML AMAT LRCX KLAC ARM QCOM','光通信':'AXTI AAOI COHR CRDO GLW LITE CIEN ANET','AI 云计算':'NBIS CRWV ORCL PLTR DELL HPE SMCI','存储':'SNDK STX WDC','医药':'XLV LLY NVO SMMT ABBV UNH AMGN MRK','防御':'KO WMT COST PG PEP','电力与数据中心':'VRT ETN GEV CEG VST PWR','网络安全':'PANW CRWD FTNT','能源':'XOM CVX COP SLB','金融':'JPM GS MS V MA','工业与航天':'CAT GE RTX RKLB','核能高波动':'OKLO SMR','软件':'CRM NOW ADBE SNOW','AI医疗':'TEM'}
 SECTORS={'XLK':'科技','SOXX':'半导体','XLV':'医药','XLF':'金融','XLE':'能源','XLU':'公用事业','XLP':'必需消费','XLY':'可选消费','XLI':'工业','XLC':'通信','XLRE':'房地产','XLB':'原材料'}
 NY='America/New_York'
@@ -185,9 +185,8 @@ def daily_analysis(data,symbols,benchmark,expected,market_ok,params):
         try:
             d=data[t]; b=data[benchmark]
             if d.index[-1]!=b.index[-1] or d.index[-1]!=pd.Timestamp(expected): raise ValueError('日线不同步或过期')
-            close=evaluate(d,b,market_ok=market_ok,**params)
-            r=current_setup(d,b,pd.Timestamp(expected)+pd.Timedelta(days=1),market_ok,params)
-            out[t]=(close,r,r['data'].iloc[-2])
+            close,r=tracked_latest(d,b,params,market_ok=market_ok)
+            out[t]=(close,r,r['data'].iloc[-1])
         except Exception as e: failures.append(f'{t}: {e}')
     return out,failures
 
@@ -283,6 +282,7 @@ def dashboard():
             st.markdown(f'<div class="vcard"><div class="vhead"><div><div class="vname">{sym} {name}</div><div class="vmuted">{x["status"]}</div></div>{spark(q,col)}<div><div class="vprice">{fmt(x["price"])}</div><div style="text-align:right;color:{col};font-size:13px">{ch}</div></div></div><div class="vgrid">{bars}</div><div class="vfoot"><span>Pivot {fmt(r["pivot"])}</span><span>距Pivot {fmt(gap)}%</span><span>量比 {fmt(x["rv"])}</span></div><div class="vmuted">{stamp_ct(x["stamp"])} · {age_text}分钟前 · 评分覆盖 {x["coverage"]:.0%} · 相对行业20日 {fmt(x["sector_rs"])}%</div></div>',unsafe_allow_html=True)
             with st.expander(f'{t} 展开分析'):
                 st.write(' · '.join(('✓ ' if v else '✗ ')+k for k,v in x['checks'].items()))
+                st.caption('形态状态：'+r.get('tracker_state','—')+' · 锁定日期：'+str(r.get('locked','—')))
                 st.write('收缩幅度：'+(' / '.join(f'{p["depth"]:.1f}%' for p in r['pairs']) or '未识别'))
                 st.write(f'ATR相对值 {fmt(r["atr_ratio"])} · 布林带相对值 {fmt(r["bbw_ratio"])} · VWAP {fmt(x["vwap"])}')
                 st.dataframe(pd.DataFrame({'因子':list(x['factors']),'分数':list(x['factors'].values()),'权重':list(extra_weights.values())}).round(1),hide_index=True)
@@ -428,6 +428,7 @@ def render_backtest(expected):
     years=st.selectbox('历史范围（交易年）',[1,2,3,5],index=0)
     modes=st.multiselect('比较策略',['自定义（原规则）','严格','标准','灵活'],default=['自定义（原规则）'])
     hold=st.slider('最长持有交易日',5,60,20); target=st.slider('目标R',1.,5.,3.,.5); fee=st.number_input('每边交易成本（基点）',0,100,10)
+    wait=st.slider('锁定后等待突破（交易日）',5,20,10)
     if st.button('运行历史回测'):
         if not bt or not modes: st.warning('请选择股票和模式。'); return
         if len(bt)*len(modes)>12: st.warning('每次最多12个股票×模式组合，请分批。'); return
@@ -437,13 +438,13 @@ def render_backtest(expected):
         for t in bt:
             for m in modes:
                 try:
-                    tr,diag,reasons=backtest(hist[t],hist[benchmark],hist['QQQ'],hist['SPY'],params[m],years*252,hold,target,fee,diagnostics=True)
+                    tr,diag,reasons=backtest(hist[t],hist[benchmark],hist['QQQ'],hist['SPY'],params[m],years*252,hold,target,fee,diagnostics=True,wait=wait)
                     result.append((t,m,tr,diag,reasons,None))
                 except Exception as e: result.append((t,m,pd.DataFrame(),{}, {},str(e)))
                 progress.progress(len(result)/(len(bt)*len(modes)))
-        st.session_state['bt51']=(years,hold,target,fee,result)
-    if 'bt51' in st.session_state:
-        y,h,tr,f,result=st.session_state['bt51']; st.caption(f'上次运行：{y}年 · {h}日 · {tr}R · {f}bp；调整参数后请重新运行。')
+        st.session_state['bt52']=(years,hold,target,fee,wait,result)
+    if 'bt52' in st.session_state:
+        y,h,tr,f,w,result=st.session_state['bt52']; st.caption(f'上次运行：{y}年 · {h}日 · {tr}R · {f}bp · 等待{w}日；调整参数后请重新运行。')
         summary=[]
         for t,m,trade,diag,reasons,error in result:
             summary.append({'股票':t,'模式':m,'错误':error or '',**(stats(trade) or {'交易数':0,'胜率%':np.nan})})
@@ -451,7 +452,7 @@ def render_backtest(expected):
         for t,m,trade,diag,reasons,error in result:
             with st.expander(f'{t} · {m} · {len(trade)}笔已平仓',expanded=len(result)==1):
                 if error: st.error(error); continue
-                st.caption('漏斗统计仅含未持仓且可评估的信号日；逐层通过数，不含已持仓期间。')
+                st.caption('前段为旧规则同日漏斗（诊断参考）；形态锁定、等待、独立突破事件为新版状态追踪计数，二者不是连续漏斗。')
                 st.dataframe(pd.DataFrame(list(diag.items()),columns=['阶段','次数']),hide_index=True)
                 st.write('首个失败条件'); st.dataframe(pd.DataFrame(sorted(reasons.items(),key=lambda x:-x[1]),columns=['原因','次数']),hide_index=True)
                 if trade.empty: st.info('没有已平仓交易，不能估计胜率。')

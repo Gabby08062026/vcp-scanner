@@ -16,6 +16,11 @@ def indicators(raw):
     delta=c.diff(); gain=delta.clip(lower=0).ewm(alpha=1/14,adjust=False,min_periods=14).mean(); loss=(-delta.clip(upper=0)).ewm(alpha=1/14,adjust=False,min_periods=14).mean(); d['RSI']=100-100/(1+gain/loss.replace(0,np.nan)); d.loc[(loss==0)&(gain>0),'RSI']=100; d.loc[(loss==0)&(gain==0),'RSI']=50
     d['MACD']=c.ewm(span=12,adjust=False).mean()-c.ewm(span=26,adjust=False).mean(); d['MACDsignal']=d.MACD.ewm(span=9,adjust=False).mean(); d['MACDhist']=d.MACD-d.MACDsignal
     d['VMA50']=v.shift(1).rolling(50).mean(); d['RVOL']=v/d.VMA50.replace(0,np.nan)
+    up=d.High.diff(); down=-d.Low.diff(); tr=d.ATR.replace(0,np.nan)
+    d["VCP_DIplus"]=100*up.where((up>down)&(up>0),0).ewm(alpha=1/14,adjust=False).mean()/tr
+    d["VCP_DIminus"]=100*down.where((down>up)&(down>0),0).ewm(alpha=1/14,adjust=False).mean()/tr
+    dx=100*(d.VCP_DIplus-d.VCP_DIminus).abs()/(d.VCP_DIplus+d.VCP_DIminus).replace(0,np.nan)
+    d["VCP_ADX"]=dx.ewm(alpha=1/14,adjust=False).mean()
     return d
 
 def swings(d, window=3, lookback=100):
@@ -61,11 +66,7 @@ def evaluate(raw, benchmark, weights=None, min_rvol=1.5, max_depth=8., max_stop=
     # Continuous strength is separate from binary eligibility. All inputs known on signal day.
     def soft(v,scale): return float(50+49*np.tanh(v/scale)) if np.isfinite(v) else 50.
     slope=100*(z.SMA50/base.SMA50.iloc[-21]-1)
-    up=base.High.diff(); down=-base.Low.diff(); tr=base.ATR.replace(0,np.nan)
-    plus=100*up.where((up>down)&(up>0),0).ewm(alpha=1/14,adjust=False).mean()/tr
-    minus=100*down.where((down>up)&(down>0),0).ewm(alpha=1/14,adjust=False).mean()/tr
-    dx=100*(plus-minus).abs()/(plus+minus).replace(0,np.nan)
-    adx=dx.ewm(alpha=1/14,adjust=False).mean().iloc[-1]
+    plus=base.VCP_DIplus; minus=base.VCP_DIminus; adx=base.VCP_ADX.iloc[-1]
     parts={'均线排列':100*sum(checks)/7,'均线斜率':soft(slope,5),'RS20':soft(rel[20],10),'RS60':soft(rel[60],20),'RS120':soft(rel[120],35),'高低点结构':soft(100*(base.Low.tail(20).min()/base.Low.iloc[-40:-20].min()-1),10),'ADX/DMI':soft(np.sign(plus.iloc[-1]-minus.iloc[-1])*adx,30),'距52周高点':clip(100*bc/hi),'回调抗跌':soft(100*(bc/base.Close.tail(20).max()-1)-100*(aligned.bench.tail(20).iloc[-1]/aligned.bench.tail(20).max()-1),8)}
     tw=[15,15,15,15,10,10,10,5,5]; trend=sum(v*w for v,w in zip(parts.values(),tw))/100
     scores={'趋势':trend,'相对强度':rs,'波动收缩':contraction,'成交量':volume,'价格结构':structure}
@@ -91,3 +92,52 @@ def evaluate(raw, benchmark, weights=None, min_rvol=1.5, max_depth=8., max_stop=
 def position(entry,stop,capital,risk_pct):
     if not (entry>stop>0 and capital>0 and risk_pct>0): return 0
     return max(0,int(min(capital/entry,capital*risk_pct/100/(entry-stop))))
+
+class SetupTracker:
+    """Track a completed setup, using only observations available on each bar."""
+    def __init__(self, wait=10):
+        self.wait=wait; self.active=None; self.age=0; self.used=set()
+    def step(self, r, bar, previous_close, params):
+        # Existing setups are evaluated before considering a newly formed setup.
+        state='寻找形态'; event=None
+        if self.active is not None:
+            self.age+=1; a=self.active
+            if bar.Low<a['support'] or self.age>self.wait:
+                self.active=None; state='形态失效/到期'
+            elif previous_close<=a['pivot']<bar.Close:
+                event=a; self.active=None; state='突破待验证'
+            elif bar.Close>a['pivot']:
+                self.active=None; state='已离开买点'
+        if self.active is None and event is None and r['setup'] and r['pairs'] and bar.Close<=r['pivot'] and bar.Low>=r['support']:
+            key=tuple((p['high_date'],p['low_date']) for p in r['pairs'])
+            if key not in self.used:
+                self.used.add(key); self.active={k:r[k] for k in ('pivot','support','stop','pairs','shape','setup_checks')}; self.active['locked']=r['date']; self.age=0; state='形态锁定'
+        if self.active is not None and state=='寻找形态': state='等待突破'
+        out=dict(r); a=event or self.active
+        if a:
+            out.update(a); out['dist']=100*(bar.Close/a['pivot']-1); out['risk']=100*(bar.Close-a['stop'])/bar.Close; out['target']=bar.Close+3*(bar.Close-a['stop']); out['setup']=True
+        else: out['setup']=False
+        out['tracker_state']=state; out['setup_age']=self.age if a else None
+        if event:
+            allowed=r['entry_checks']['大盘过滤']; risk=out['risk']; dist=out['dist']
+            gates={'趋势合格':r['entry_checks']['趋势合格'],'VCP形态合格':True,'收盘突破':True,'突破放量':bool(bar.RVOL>=params.get('min_rvol',1.5)),'风险及追高限制':bool(event['stop']>0 and 0<risk<=params.get('max_stop',8) and 0<dist<=params.get('max_extension',3)),'大盘过滤':allowed}
+            out['entry_checks']=gates; out['entry']=100*sum(gates.values())/len(gates); out['status']='突破确认' if all(gates.values()) else '突破未确认/已离开买点'
+        else:
+            out['status']='接近Pivot' if a and -3<=out['dist']<=0 else '形态观察' if a else '未达条件'; out['entry_checks']=dict(r['entry_checks'],**{'收盘突破':False,'VCP形态合格':bool(a)}); out['entry']=100*sum(out['entry_checks'].values())/len(out['entry_checks'])
+        return out,event
+
+
+def tracked_latest(raw, benchmark, params, market_ok=True, wait=10):
+    d=indicators(raw); tracker=SetupTracker(wait); result=None
+    # Replay recent completed sessions; an expired historical setup cannot be resurrected
+    # within this replay window. Longer-lived duplicate suppression is session-local.
+    for i in range(max(251,len(d)-max(2*wait+5,30)),len(d)):
+        z=d.iloc[max(0,i-320):i+1]; date=z.index[-1]
+        try: r=evaluate(z,benchmark.loc[:date],prepared=True,market_ok=market_ok,**params)
+        except ValueError: continue
+        result,_=tracker.step(r,z.iloc[-1],z.Close.iloc[-2],params)
+    if result is None: raise ValueError('历史不足，无法追踪形态')
+    # A completed breakout is not an active setup for the next session.
+    active=dict(result); active['setup']=tracker.active is not None
+    if tracker.active is not None: active.update(tracker.active)
+    return result,active
