@@ -213,11 +213,11 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import pandas_market_calendars as mcal
 
-st.set_page_config(page_title='VCP Pro 6.3.2', layout='wide', page_icon='📈')
+st.set_page_config(page_title='VCP Pro 6.4.0', layout='wide', page_icon='📈')
 st.markdown("""<style>
 .block-container{max-width:980px;padding:2.6rem .75rem 1.5rem} [data-testid="stVerticalBlock"]{gap:.5rem} .vsummary>div{padding:5px!important} .vsummary b{font-size:19px!important} .vcard{border:1px solid #dce2e8;border-radius:14px;padding:13px;margin:0 0 4px;background:var(--secondary-background-color);color:var(--text-color)} .vhead{display:flex;align-items:center;justify-content:space-between;gap:8px}.vname{font-size:17px;font-weight:750}.vmuted{font-size:12px;opacity:.72}.vprice{font-size:23px;font-weight:750;text-align:right;font-variant-numeric:tabular-nums}.vgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:10px 0}.vtrack{height:5px;background:#9299a333;border-radius:5px;overflow:hidden}.vtrack i{display:block;height:100%;border-radius:5px}.vfoot{display:flex;justify-content:space-between;gap:5px;font-size:12px;flex-wrap:wrap}.vsummary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:8px 0}.vsummary>div{border:1px solid #dce2e8;border-radius:10px;padding:8px;text-align:center}.vsummary b{display:block;font-size:21px}.vcard svg{width:75px;height:35px;flex-shrink:0} @media(max-width:640px){.vprice{font-size:19px}.vname{font-size:15px}.vcard{padding:10px}.vgrid{gap:5px}.vcard svg{width:55px}}
 </style>""",unsafe_allow_html=True)
-st.markdown('## VCP Pro 6.3.2')
+st.markdown('## VCP Pro 6.4.0')
 st.caption('日线选股 · 关键价位与交易计划 · CT · Yahoo Finance 非保证实时')
 POOLS={'大盘':'QQQ SPY IWM','科技巨头':'NVDA MSFT GOOGL AMZN META AAPL TSLA','半导体':'AVGO AMD TSM MU INTC MRVL ASML AMAT LRCX KLAC ARM QCOM','光通信':'AXTI AAOI COHR CRDO GLW LITE CIEN ANET','AI 云计算':'NBIS CRWV ORCL PLTR DELL HPE SMCI','存储':'SNDK STX WDC','医药':'XLV LLY NVO SMMT ABBV UNH AMGN MRK','防御':'KO WMT COST PG PEP','电力与数据中心':'VRT ETN GEV CEG VST PWR','网络安全':'PANW CRWD FTNT','能源':'XOM CVX COP SLB','金融':'JPM GS MS V MA','工业与航天':'CAT GE RTX RKLB','核能高波动':'OKLO SMR','软件':'CRM NOW ADBE SNOW','AI医疗':'TEM'}
 SECTORS={'XLK':'科技','SOXX':'半导体','XLV':'医药','XLF':'金融','XLE':'能源','XLU':'公用事业','XLP':'必需消费','XLY':'可选消费','XLI':'工业','XLC':'通信','XLRE':'房地产','XLB':'原材料'}
@@ -869,6 +869,54 @@ def key_price_card(t, mode, price, sup, res, end, market_open, confirmed, direct
     return f'<div class="kp-card"><div class="kp-name">{esc(t)} {esc(NAMES.get(t,""))} · {esc(mode)}</div><div class="kp-row kp-top"><strong class="kp-price">${price:,.2f}</strong><span class="kp-status">{esc(direction)} · {esc(status)}</span></div><div class="kp-note">Yahoo Finance · 完整K线结束 {esc(stamp_ct(end))} · CT</div><hr class="kp-divider">{upper}<div class="kp-current kp-row"><b>最新参考价格</b><strong>${price:,.2f}</strong></div>{lower}<div class="kp-note kp-footer">结构评分为启发式评分，并非支撑成功率或突破概率。行情不保证实时。</div></div>'
 
 
+def flow_proxy(raw):
+    """OHLCV estimates, never classified trades or institutional holdings."""
+    x=indicators(raw); v=x.Volume.clip(lower=0); c=x.Close
+    span=(x.High-x.Low).replace(0,np.nan)
+    signed=((2*c-x.High-x.Low)/span).fillna(0).clip(-1,1)*v
+    for n in (5,20,60):
+        total=v.rolling(n,min_periods=n).sum().replace(0,np.nan)
+        x[f'cost{n}']=(((x.High+x.Low+c)/3)*v).rolling(n,min_periods=n).sum()/total
+        x[f'pressure{n}']=100*signed.rolling(n,min_periods=n).sum()/total
+    x['momentum']=100*(c/c.shift(20)-1)
+    x['zscore']=(c-c.rolling(20).mean())/c.rolling(20).std(ddof=0).replace(0,np.nan)
+    x['proxy_delta']=signed
+    return x
+
+
+def render_flow_panel(d,live,price,fresh,t):
+    st.markdown('### 资金成本与多周期动能 · 研究版')
+    st.caption('日线使用最近完整交易日；盘中使用最新完整K线。全部为OHLCV代理指标，不是机构真实成本或逐笔CVD。')
+    x=flow_proxy(d); a=x.iloc[-1]; s=session_bars(live)
+    vol=s.Volume.sum(); vw=float((((s.High+s.Low+s.Close)/3)*s.Volume).sum()/vol) if vol>0 else np.nan
+    cols=st.columns(3)
+    cols[0].metric('当日VWAP估算',fmt(vw),f'{100*(price/vw-1):+.2f}% 价格偏离' if np.isfinite(vw) and vw>0 else None)
+    cols[1].metric('20日成交成本估算',fmt(a.cost20))
+    cols[2].metric('60日成交成本估算',fmt(a.cost60))
+    cols=st.columns(3)
+    cols[0].metric('20日累计买卖压力代理',fmt(a.pressure20)+'%')
+    cols[1].metric('60日累计买卖压力代理',fmt(a.pressure60)+'%')
+    cols[2].metric('20日价格动能',fmt(a.momentum)+'%')
+    rsi=a.RSI; z=a.zscore
+    st.write(f'日线 RSI {fmt(rsi)} · Z-score {fmt(z)} · '+('超卖观察（非买入）' if rsi<=30 or z<=-2 else '超买观察（非卖出）' if rsi>=70 or z>=2 else '未达到超买超卖阈值'))
+    st.write('资金代理方向：'+('偏多' if a.pressure20>10 and a.momentum>0 else '偏空' if a.pressure20<-10 and a.momentum<0 else '混合／待确认')+'（阈值为研究设定，未经验证）')
+    ds,dr,da=local_zones(d,price,'日线'); w=weekly(d)
+    ws,wr,_=local_zones(w,price,'周线') if len(w)>=30 else ([],[],np.nan)
+    rows=[]
+    for label,zones,edge in [('第一防守线（日线）',ds,'low'),('右侧确认线（日线）',dr,'high'),('中线防守参考（周线）',ws,'low'),('中线阻力参考（周线）',wr,'high')]:
+        if zones:
+            val=float(zones[0][edge]); rows.append({'关键线':label,'价格':round(val,2),'距离现价%':round(100*(val/price-1),2),'依据':zones[0]['sources']})
+    if rows: st.dataframe(pd.DataFrame(rows),hide_index=True,use_container_width=True)
+    if ds: st.write(f'防守：观察日线收盘是否跌破 ${ds[0]["low"]:.2f}；盘中触及不等于确认。')
+    if dr: st.write(f'右侧：观察日线收盘是否站上 ${dr[0]["high"]:.2f}，再结合成交量和回踩。')
+    if not fresh: st.warning('当前行情未通过时效检查，本模块仅供复盘。')
+    with st.expander('资金代理历史曲线与公式'):
+        st.line_chart(x[['pressure5','pressure20','pressure60']].tail(100))
+        st.line_chart(x[['Close','cost20','cost60']].tail(100))
+        st.caption('单根压力 = Volume × (2Close−High−Low)/(High−Low)，零振幅取0；累计压力 = 滚动压力总和/滚动成交量×100。成本 = 滚动典型价成交量加权均值；动能 = 20日收益率。不是主动成交方向，不能识别机构。')
+        st.caption('防守线和右侧线复用原系统已确认摆动点及均线聚类；非猫姐或藤叔原始公式。')
+
+
 def render_plan(expected,now,market_open,params):
     st.subheader('交易计划 · 支撑与压力')
     t=st.selectbox('分析股票',symbols,key='plan_symbol')
@@ -960,6 +1008,7 @@ def render_plan(expected,now,market_open,params):
 .kp-card{border:1px solid rgba(140,150,160,.35);border-radius:16px;padding:16px;margin:8px 0 14px;background:var(--background-color);color:var(--text-color);font-variant-numeric:tabular-nums}
 .kp-name{font-size:17px;font-weight:750;margin-bottom:4px}.kp-row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.kp-top{margin:3px 0}.kp-price{font-size:32px;line-height:1.2}.kp-status{font-size:12px;opacity:.8;text-align:right}.kp-note{font-size:12px;opacity:.72;margin-top:4px}.kp-divider{border:0;border-top:1px solid rgba(140,150,160,.28);margin:14px 0}.kp-level{margin:12px 0}.kp-value{font-size:17px;font-weight:750}.kp-score{font-size:14px;font-weight:700;white-space:nowrap}.kp-track{height:7px;border-radius:5px;background:rgba(140,150,160,.18);overflow:hidden;margin-top:8px}.kp-track span{display:block;height:100%;border-radius:5px}.kp-current{background:var(--secondary-background-color);border-radius:9px;padding:12px;margin:16px 0;font-size:14px}.kp-current strong{font-size:23px;color:#397DC4}.kp-footer{margin-top:15px;line-height:1.5}@media(max-width:420px){.kp-card{padding:12px}.kp-value{font-size:15px}.kp-price{font-size:29px}.kp-current strong{font-size:20px}}
 </style>"""+key_price_card(t,mode,price,sup,res,end,market_open,confirmed,direction),unsafe_allow_html=True)
+    render_flow_panel(d,live,price,fresh,t)
     st.markdown('### 参考交易计划')
     if shown and setup and shown['risk_pct']<=limit:
         st.write(f'允许规划区间 ${entry:.2f}–${ceiling:.2f} · 计算基准 ${shown["entry"]:.2f} · 止损 ${shown["stop"]:.2f}')
