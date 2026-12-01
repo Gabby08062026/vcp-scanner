@@ -213,11 +213,11 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import pandas_market_calendars as mcal
 
-st.set_page_config(page_title='VCP Pro 6.3', layout='wide', page_icon='📈')
+st.set_page_config(page_title='VCP Pro 6.3.2', layout='wide', page_icon='📈')
 st.markdown("""<style>
 .block-container{max-width:980px;padding:2.6rem .75rem 1.5rem} [data-testid="stVerticalBlock"]{gap:.5rem} .vsummary>div{padding:5px!important} .vsummary b{font-size:19px!important} .vcard{border:1px solid #dce2e8;border-radius:14px;padding:13px;margin:0 0 4px;background:var(--secondary-background-color);color:var(--text-color)} .vhead{display:flex;align-items:center;justify-content:space-between;gap:8px}.vname{font-size:17px;font-weight:750}.vmuted{font-size:12px;opacity:.72}.vprice{font-size:23px;font-weight:750;text-align:right;font-variant-numeric:tabular-nums}.vgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:10px 0}.vtrack{height:5px;background:#9299a333;border-radius:5px;overflow:hidden}.vtrack i{display:block;height:100%;border-radius:5px}.vfoot{display:flex;justify-content:space-between;gap:5px;font-size:12px;flex-wrap:wrap}.vsummary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:8px 0}.vsummary>div{border:1px solid #dce2e8;border-radius:10px;padding:8px;text-align:center}.vsummary b{display:block;font-size:21px}.vcard svg{width:75px;height:35px;flex-shrink:0} @media(max-width:640px){.vprice{font-size:19px}.vname{font-size:15px}.vcard{padding:10px}.vgrid{gap:5px}.vcard svg{width:55px}}
 </style>""",unsafe_allow_html=True)
-st.markdown('## VCP Pro 6.3')
+st.markdown('## VCP Pro 6.3.2')
 st.caption('日线选股 · 关键价位与交易计划 · CT · Yahoo Finance 非保证实时')
 POOLS={'大盘':'QQQ SPY IWM','科技巨头':'NVDA MSFT GOOGL AMZN META AAPL TSLA','半导体':'AVGO AMD TSM MU INTC MRVL ASML AMAT LRCX KLAC ARM QCOM','光通信':'AXTI AAOI COHR CRDO GLW LITE CIEN ANET','AI 云计算':'NBIS CRWV ORCL PLTR DELL HPE SMCI','存储':'SNDK STX WDC','医药':'XLV LLY NVO SMMT ABBV UNH AMGN MRK','防御':'KO WMT COST PG PEP','电力与数据中心':'VRT ETN GEV CEG VST PWR','网络安全':'PANW CRWD FTNT','能源':'XOM CVX COP SLB','金融':'JPM GS MS V MA','工业与航天':'CAT GE RTX RKLB','核能高波动':'OKLO SMR','软件':'CRM NOW ADBE SNOW','AI医疗':'TEM'}
 SECTORS={'XLK':'科技','SOXX':'半导体','XLV':'医药','XLF':'金融','XLE':'能源','XLU':'公用事业','XLP':'必需消费','XLY':'可选消费','XLI':'工业','XLC':'通信','XLRE':'房地产','XLB':'原材料'}
@@ -395,6 +395,67 @@ page=st.radio('页面',['看板','交易计划','个股详情','板块轮动','�
 if refresh_now: intraday.clear()
 if retry_daily: daily.clear(); daily_analysis.clear()
 
+def sector_return(d,b,q,qb,sessions,expected,now,market_open,horizon):
+    if d is None or b is None: return np.nan,np.nan,'缺少日线'
+    def price(series,k):
+        try:
+            v=float(series.loc[k]); return v if np.isfinite(v) and v>0 else np.nan
+        except (KeyError,TypeError,ValueError): return np.nan
+    end=pd.Timestamp(expected); dates=pd.DatetimeIndex(sessions).tz_localize(None).normalize()
+    n=1 if horizon=='当日' else int(horizon[:-1])
+    if horizon=='当日' and market_open and q is not None and qb is not None:
+        today=pd.Timestamp(now.date()); prior=dates[dates<today]
+        if len(prior):
+            def complete(x):
+                x=x[(x.index.date==now.date())&(x.index+pd.Timedelta(minutes=5)<=now)]
+                return x.Close
+            a,bq=complete(q),complete(qb)
+            if len(a) and len(bq) and a.index[-1]==bq.index[-1] and 0<=(now-a.index[-1]-pd.Timedelta(minutes=5)).total_seconds()<=900:
+                vals=[float(a.iloc[-1]),float(bq.iloc[-1]),price(d.Close,prior[-1]),price(b.Close,prior[-1])]
+                if np.isfinite(vals).all() and min(vals)>0:
+                    x,y,c,e=vals; return 100*(x/c-1),100*((x/c)/(y/e)-1),stamp_ct(a.index[-1]+pd.Timedelta(minutes=5))+' 盘中'
+    eligible=dates[dates<=end]
+    if len(eligible)<=n or eligible[-1]!=end: return np.nan,np.nan,'交易日不足'
+    base=eligible[-n-1]
+    vals=[price(d.Close,end),price(b.Close,end),price(d.Close,base),price(b.Close,base)]
+    if not np.isfinite(vals).all() or min(vals)<=0: return np.nan,np.nan,'指定日期缺失'
+    x,y,c,e=vals
+    return 100*(x/c-1),100*((x/c)/(y/e)-1),f'{end:%m/%d} 收盘'
+
+
+def render_sectors(expected,now,market_open,schedule):
+    st.subheader('板块轮动 · ETF价格表现')
+    st.caption('盘中使用同一时刻的完整5分钟K线；休市使用最近完整交易日日线。相对收益不是资金净流入。')
+    horizon=st.radio('周期',['当日','5日','20日','60日'],horizontal=True,key='sector_horizon')
+    tickers=tuple(['SPY']+list(SECTORS)); rows=[]; tiles=[]
+    try: data=daily(tickers,expected)
+    except Exception: data={}; st.warning('日线获取失败，可使用左侧重试日线。')
+    live={}
+    if horizon=='当日' and market_open:
+        try: live=intraday(tickers)
+        except Exception: st.warning('盘中获取失败，使用完整日线参考。')
+    # Long enough to locate exact trading-session endpoints, including holidays.
+    dates=mcal.get_calendar('NYSE').schedule(start_date=now.date()-pd.Timedelta(days=150),end_date=now.date()).index
+    for symbol,name in SECTORS.items():
+        value,rel,label=sector_return(data.get(symbol),data.get('SPY'),live.get(symbol),live.get('SPY'),dates,expected,now,market_open,horizon)
+        rows.append([name,symbol,value,rel,label]); shade=('#16856a' if value>=0 else '#c24555') if np.isfinite(value) else '#888888'
+        alpha=min(.30,.07+abs(value)*.045) if np.isfinite(value) else .06
+        display=f'{value:+.2f}%' if np.isfinite(value) else '缺数据'
+        tiles.append(f'<div style="border-radius:9px;padding:9px;text-align:center;background:color-mix(in srgb,{shade} {alpha*100:.0f}%,transparent)"><span class="vmuted">{name} {symbol}</span><b style="display:block;color:{shade}">{display}</b><span class="vmuted">{label}</span></div>')
+    st.markdown('<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px">'+''.join(tiles)+'</div>',unsafe_allow_html=True)
+    df=pd.DataFrame(rows,columns=['板块','ETF','涨跌幅%','相对SPY%','行情时间'])
+    st.caption(f'有效数据 {df["涨跌幅%"].notna().sum()}/{len(df)} · 最近完整日线 {expected}；盘中缺失则回退至该日收盘。')
+    # Never rank mixed intraday and closing snapshots together.
+    for label,part in df.groupby('行情时间',sort=False):
+        good=part.dropna(subset=['相对SPY%']).sort_values('相对SPY%',ascending=False)
+        if not good.empty:
+            st.markdown(f'**{label} · 相对强弱排名**')
+            st.dataframe(good.round(2),hide_index=True)
+            st.write('领先：'+' · '.join(f'{r.板块} {r["相对SPY%"]:+.2f}%' for _,r in good.head(3).iterrows()))
+    missing=df[df['涨跌幅%'].isna()]
+    if not missing.empty: st.dataframe(missing[['板块','ETF','行情时间']],hide_index=True)
+    st.caption('不同时间的数据分别排名；缺失数据不填零。')
+
 @st.fragment(run_every=(interval or None) if page!='回测' else None)
 def dashboard():
     now=pd.Timestamp.now(tz=NY); params=strategy_params(mode_live); tickers=tuple(dict.fromkeys(symbols+[benchmark,'QQQ','SPY','^VIX']+list(SECTORS)))
@@ -407,6 +468,8 @@ def dashboard():
         render_backtest(expected); return
     if page=='交易计划':
         render_plan(expected, now, market_open, params); return
+    if page=='板块轮动':
+        render_sectors(expected,now,market_open,schedule); return
     try: data=daily(tickers,expected)
     except Exception as e: st.error(f'日线读取失败：{e}'); return
     try: live=intraday(tickers)
@@ -549,32 +612,6 @@ def dashboard():
                 st.write('触及止损参考' if entry<=actual_stop else '达到3R参考' if rr>=3 else '达到2R参考' if rr>=2 else '尚未触及预设目标')
                 st.write(f'2R {fmt(cost+2*(cost-actual_stop))} · 3R {fmt(cost+3*(cost-actual_stop))}')
         st.caption('仅为研究参数，未回测验证。日线按交易所日历及收盘缓冲更新；行情缺失时不填假数据。自动刷新仅在网页会话活跃时运行。')
-
-    if page=='板块轮动':
-        st.markdown('**行业轮动 · ETF价格表现**')
-        st.caption('涨跌幅及相对收益是价格强弱代理，不是实际资金净流入。盘中价格可能延迟。')
-        horizon=st.radio('周期',['当日','5日','20日','60日'],horizontal=True,key='sector_horizon')
-        rows=[]; tiles=[]
-        for symbol,name in SECTORS.items():
-            d=data.get(symbol); b=data.get('SPY'); q=session_bars(live.get(symbol)); qb=session_bars(live.get('SPY')); value=rel=np.nan
-            if d is not None and b is not None:
-                if horizon=='当日':
-                    if q is not None and qb is not None and q.index[-1].date()==qb.index[-1].date()==now.date() and d.index[-1]==b.index[-1] and q.index[-1].date()>d.index[-1].date():
-                        a=q.Close.iloc[-1]/d.Close.iloc[-1]; base=qb.Close.iloc[-1]/b.Close.iloc[-1]; value=100*(a-1); rel=100*(a/base-1)
-                else:
-                    n=int(horizon[:-1]); aligned=pd.concat([d.Close,b.Close],axis=1,join='inner').dropna()
-                    if len(aligned)>n and aligned.index[-1]==d.index[-1]==b.index[-1]:
-                        a=aligned.iloc[-1,0]/aligned.iloc[-n-1,0]; base=aligned.iloc[-1,1]/aligned.iloc[-n-1,1]; value=100*(a-1); rel=100*(a/base-1)
-            rows.append([name,symbol,value,rel]); shade='#16856a' if value>=0 else '#c24555' if np.isfinite(value) else '#888888'; alpha=min(0.30,0.07+abs(value)*0.045) if np.isfinite(value) else .06
-            tiles.append(f'<div style="border-radius:9px;padding:9px;text-align:center;background:color-mix(in srgb,{shade} {alpha*100:.0f}%,transparent)"><span class="vmuted">{name} {symbol}</span><b style="display:block;color:{shade}">{fmt(value)}%</b></div>')
-        st.markdown('<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px">'+''.join(tiles)+'</div>',unsafe_allow_html=True)
-        st.dataframe(pd.DataFrame(rows,columns=['板块','ETF','涨跌幅%','相对SPY%']).sort_values('相对SPY%',ascending=False).round(2),hide_index=True)
-        st.caption('当日数据缺失时显示空值；5/20/60日使用已完成日线。')
-        ranked=pd.DataFrame(rows,columns=['板块','ETF','涨跌幅%','相对SPY%']).dropna(subset=['相对SPY%']).sort_values('相对SPY%',ascending=False)
-        if not ranked.empty:
-            st.markdown('**当前周期相对强势板块**')
-            st.write(' · '.join(f'{r.板块} {r.ETF} ({r["相对SPY%"]:+.2f}%)' for _,r in ranked.head(3).iterrows()))
-        st.caption('仅按ETF相对收益排名，不构成入场信号。')
 
     if page=='排行榜':
         st.subheader('智能选股排行榜')
@@ -813,6 +850,25 @@ def extra_levels(d,q):
     return out
 
 
+def key_price_card(t, mode, price, sup, res, end, market_open, confirmed, direction):
+    """Render existing structure scores without changing signal calculations."""
+    esc=lambda x: html.escape(str(x),quote=True)
+    def level(z, code, color):
+        lo,hi=float(z['low']),float(z['high'])
+        if not (np.isfinite(lo) and np.isfinite(hi)): return ''
+        value=f'${lo:,.2f}' if abs(hi-lo)<0.005 else f'${lo:,.2f}–{hi:,.2f}'
+        score=float(z['strength']); valid=np.isfinite(score); score=max(0,min(100,score)) if valid else 0
+        label=f'{score:.0f}分' if valid else '暂无评分'
+        return (f'<div class="kp-level"><div class="kp-row"><div class="kp-value"><b style="color:{color}">{esc(code)}</b> {esc(value)}</div>'
+                f'<div class="kp-score" style="color:{color}">{label}</div></div>'
+                f'<div class="kp-track" role="meter" aria-label="{esc(code)}结构评分" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{score:.0f}"><span style="width:{score:.2f}%;background:{color}"></span></div>'
+                f'<div class="kp-note">距参考价 {100*(float(z["mid"])/price-1):+.2f}%</div></div>')
+    upper=''.join(level(z,f'R{i}', '#B63D50') for i,z in reversed(list(enumerate(res[:3],1)))) or '<div class="kp-note">暂无可识别压力区</div>'
+    lower=''.join(level(z,f'S{i}', '#28856B') for i,z in enumerate(sup[:3],1)) or '<div class="kp-note">暂无可识别支撑区</div>'
+    status=('研究候选' if confirmed else '暂不入场') if market_open else '常规交易休市 · 仅供复盘'
+    return f'<div class="kp-card"><div class="kp-name">{esc(t)} {esc(NAMES.get(t,""))} · {esc(mode)}</div><div class="kp-row kp-top"><strong class="kp-price">${price:,.2f}</strong><span class="kp-status">{esc(direction)} · {esc(status)}</span></div><div class="kp-note">Yahoo Finance · 完整K线结束 {esc(stamp_ct(end))} · CT</div><hr class="kp-divider">{upper}<div class="kp-current kp-row"><b>最新参考价格</b><strong>${price:,.2f}</strong></div>{lower}<div class="kp-note kp-footer">结构评分为启发式评分，并非支撑成功率或突破概率。行情不保证实时。</div></div>'
+
+
 def render_plan(expected,now,market_open,params):
     st.subheader('交易计划 · 支撑与压力')
     t=st.selectbox('分析股票',symbols,key='plan_symbol')
@@ -900,9 +956,10 @@ def render_plan(expected,now,market_open,params):
     st.caption(f'{displayed} · 交易策略周期 {label} · 横轴为美国中部时间（分钟图） · 绿涨红跌 · 绿支撑红压力')
     st.plotly_chart(fig,use_container_width=True,config={'displaylogo':False,'responsive':True,'scrollZoom':False})
     if hidden: st.caption('图外价位：'+' · '.join(hidden))
-    for title,zones in [('压力',res),('支撑',sup)]:
-        for i,z in enumerate(zones,1): st.markdown(f'**{title}{i} ${z["low"]:.2f}–${z["high"]:.2f}** · 距现价 {100*(z["mid"]/price-1):+.2f}% · 结构分 {z["strength"]}/100')
-    st.caption('多尺度已确认转折点及均线聚类；结构分是启发式分数，不是突破概率。')
+    st.markdown("""<style>
+.kp-card{border:1px solid rgba(140,150,160,.35);border-radius:16px;padding:16px;margin:8px 0 14px;background:var(--background-color);color:var(--text-color);font-variant-numeric:tabular-nums}
+.kp-name{font-size:17px;font-weight:750;margin-bottom:4px}.kp-row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.kp-top{margin:3px 0}.kp-price{font-size:32px;line-height:1.2}.kp-status{font-size:12px;opacity:.8;text-align:right}.kp-note{font-size:12px;opacity:.72;margin-top:4px}.kp-divider{border:0;border-top:1px solid rgba(140,150,160,.28);margin:14px 0}.kp-level{margin:12px 0}.kp-value{font-size:17px;font-weight:750}.kp-score{font-size:14px;font-weight:700;white-space:nowrap}.kp-track{height:7px;border-radius:5px;background:rgba(140,150,160,.18);overflow:hidden;margin-top:8px}.kp-track span{display:block;height:100%;border-radius:5px}.kp-current{background:var(--secondary-background-color);border-radius:9px;padding:12px;margin:16px 0;font-size:14px}.kp-current strong{font-size:23px;color:#397DC4}.kp-footer{margin-top:15px;line-height:1.5}@media(max-width:420px){.kp-card{padding:12px}.kp-value{font-size:15px}.kp-price{font-size:29px}.kp-current strong{font-size:20px}}
+</style>"""+key_price_card(t,mode,price,sup,res,end,market_open,confirmed,direction),unsafe_allow_html=True)
     st.markdown('### 参考交易计划')
     if shown and setup and shown['risk_pct']<=limit:
         st.write(f'允许规划区间 ${entry:.2f}–${ceiling:.2f} · 计算基准 ${shown["entry"]:.2f} · 止损 ${shown["stop"]:.2f}')
