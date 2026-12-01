@@ -213,11 +213,11 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import pandas_market_calendars as mcal
 
-st.set_page_config(page_title='VCP Pro 6.2', layout='wide', page_icon='📈')
+st.set_page_config(page_title='VCP Pro 6.3', layout='wide', page_icon='📈')
 st.markdown("""<style>
 .block-container{max-width:980px;padding:2.6rem .75rem 1.5rem} [data-testid="stVerticalBlock"]{gap:.5rem} .vsummary>div{padding:5px!important} .vsummary b{font-size:19px!important} .vcard{border:1px solid #dce2e8;border-radius:14px;padding:13px;margin:0 0 4px;background:var(--secondary-background-color);color:var(--text-color)} .vhead{display:flex;align-items:center;justify-content:space-between;gap:8px}.vname{font-size:17px;font-weight:750}.vmuted{font-size:12px;opacity:.72}.vprice{font-size:23px;font-weight:750;text-align:right;font-variant-numeric:tabular-nums}.vgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:10px 0}.vtrack{height:5px;background:#9299a333;border-radius:5px;overflow:hidden}.vtrack i{display:block;height:100%;border-radius:5px}.vfoot{display:flex;justify-content:space-between;gap:5px;font-size:12px;flex-wrap:wrap}.vsummary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:8px 0}.vsummary>div{border:1px solid #dce2e8;border-radius:10px;padding:8px;text-align:center}.vsummary b{display:block;font-size:21px}.vcard svg{width:75px;height:35px;flex-shrink:0} @media(max-width:640px){.vprice{font-size:19px}.vname{font-size:15px}.vcard{padding:10px}.vgrid{gap:5px}.vcard svg{width:55px}}
 </style>""",unsafe_allow_html=True)
-st.markdown('## VCP Pro 6.2')
+st.markdown('## VCP Pro 6.3')
 st.caption('日线选股 · 关键价位与交易计划 · CT · Yahoo Finance 非保证实时')
 POOLS={'大盘':'QQQ SPY IWM','科技巨头':'NVDA MSFT GOOGL AMZN META AAPL TSLA','半导体':'AVGO AMD TSM MU INTC MRVL ASML AMAT LRCX KLAC ARM QCOM','光通信':'AXTI AAOI COHR CRDO GLW LITE CIEN ANET','AI 云计算':'NBIS CRWV ORCL PLTR DELL HPE SMCI','存储':'SNDK STX WDC','医药':'XLV LLY NVO SMMT ABBV UNH AMGN MRK','防御':'KO WMT COST PG PEP','电力与数据中心':'VRT ETN GEV CEG VST PWR','网络安全':'PANW CRWD FTNT','能源':'XOM CVX COP SLB','金融':'JPM GS MS V MA','工业与航天':'CAT GE RTX RKLB','核能高波动':'OKLO SMR','软件':'CRM NOW ADBE SNOW','AI医疗':'TEM'}
 SECTORS={'XLK':'科技','SOXX':'半导体','XLV':'医药','XLF':'金融','XLE':'能源','XLU':'公用事业','XLP':'必需消费','XLY':'可选消费','XLI':'工业','XLC':'通信','XLRE':'房地产','XLB':'原材料'}
@@ -737,17 +737,28 @@ def readable_chart(q,sup,res,plan=None,overlay='简洁（支撑/压力）',perio
         for tag,v,col in [('入场',plan['entry'],'#3269bd'),('止损',plan['stop'],'#c43e50')]+[(f'TP{i}',v,'#16845c') for i,v in enumerate(plan['targets'],1)]:
             if lower<=v<=upper: lines.append((f'{tag} {v:.2f}',v,col))
             else: hidden.append(f'{tag} {v:.2f}')
-    for text,v,col in lines:
-        if lower<=v<=upper: fig.add_hline(y=v,line_color=col,line_dash='dot',line_width=1,annotation_text=text,annotation_position='top left',annotation_font_size=10,row=1,col=1)
+    visible=sorted([(text,v,col) for text,v,col in lines if lower<=v<=upper],key=lambda a:a[1])
+    # Keep labels outside candles, distribute labels vertically, preserve actual line position.
+    gap=(upper-lower)*.065
+    if len(visible)>12: visible=visible[:12]
+    ys=[]
+    for _,v,_ in visible: ys.append(max(v,ys[-1]+gap if ys else lower+gap/2))
+    if ys and ys[-1]>upper-gap/2:
+        ys[-1]=upper-gap/2
+        for j in range(len(ys)-2,-1,-1): ys[j]=min(ys[j],ys[j+1]-gap)
+    for (text,v,col),y in zip(visible,ys):
+        fig.add_hline(y=v,line_color=col,line_dash='dot',line_width=1,row=1,col=1)
+        fig.add_annotation(xref='paper',yref='y',x=1.01,y=y,text=text,showarrow=False,xanchor='left',font=dict(size=10,color=col),bgcolor='rgba(255,255,255,.9)')
+        if abs(y-v)>gap*.1: fig.add_shape(type='line',xref='paper',yref='y',x0=1,x1=1.01,y0=v,y1=y,line=dict(color=col,width=1))
     # Labels outside chart below, no overlapping annotations on mobile.
     if overlay=='全部指标':
         for n,col in [(20,'#a97826'),(50,'#8160aa')]: fig.add_trace(go.Scatter(x=x,y=q.Close.ewm(span=n,adjust=False).mean(),name=f'EMA{n}（显示区间）',line=dict(color=col,width=1)),row=1,col=1)
     ticks=np.unique(np.linspace(0,len(q)-1,min(5,len(q)),dtype=int))
     fig.update_xaxes(rangeslider_visible=False,showspikes=True,spikemode='across',tickmode='array',tickvals=ticks,ticktext=[labels[i] for i in ticks],row=2,col=1)
     fig.update_xaxes(rangeslider_visible=False,showticklabels=False,row=1,col=1)
-    fig.update_yaxes(range=[lower,upper],autorange=False,tickformat='.2f',side='right',row=1,col=1)
+    fig.update_yaxes(range=[lower,upper],autorange=False,tickformat='.2f',side='left',row=1,col=1)
     fig.update_yaxes(rangemode='tozero',tickformat='.2s',side='right',row=2,col=1)
-    fig.update_layout(height=390,margin=dict(l=4,r=6,t=8,b=10),showlegend=overlay=='全部指标',legend=dict(orientation='h',y=1.04),hovermode='closest',dragmode='pan',template='plotly_white')
+    fig.update_layout(height=450,margin=dict(l=42,r=104,t=45,b=15),showlegend=overlay=='全部指标',legend=dict(orientation='h',y=1.14),hovermode='closest',dragmode='pan',template='plotly_white')
     return fig,hidden
 
 def regular_complete(raw, now, minutes):
@@ -765,8 +776,8 @@ def regular_complete(raw, now, minutes):
     return pd.concat(parts).sort_index() if parts else q.iloc[:0]
 
 
-def local_zones(raw,price,label):
-    d=indicators(raw); atr=float(d.ATR.iloc[-1]); tol=max(price*.0005,atr*.22)
+def local_zones(raw,price,label,major=True):
+    d=indicators(raw); atr=float(d.ATR.iloc[-1]); tol=max(price*.0005,atr*.22) if not major else max(price*.001,atr*.65)
     points=[]
     for w in (2,4,7):
         for x in swings(d,w,140):
@@ -784,6 +795,7 @@ def local_zones(raw,price,label):
     for g in groups:
         v=[x[0] for x in g]; dates={x[1] for x in g if x[1]!='均线'}; sources={x[2] for x in g}
         zones.append(dict(low=min(v),high=max(v),mid=float(np.median(v)),touches=len(dates),sources=' / '.join(sorted(sources)),strength=min(100,20+12*len(dates)+8*len(sources))))
+    if major: zones=[z for z in zones if abs(z['mid']-price)>=max(atr*.5,price*.001) and (z['touches']>=2 or 'EMA' in z['sources'])]
     return sorted([z for z in zones if z['high']<price],key=lambda z:-z['mid'])[:3],sorted([z for z in zones if z['low']>price],key=lambda z:z['mid'])[:3],atr
 
 
@@ -821,6 +833,7 @@ def render_plan(expected,now,market_open,params):
     raw=data[t] if mode=='波段交易' else live
     if len(raw)<30: st.warning('所选周期有效K线不足'); return
     sup,res,atr=local_zones(raw,price,label)
+    micro_s,micro_r,_=local_zones(raw,price,label,major=False)
     if not np.isfinite(atr) or atr<=0: st.warning('波动率数据不足'); return
     st.metric(t+' '+NAMES.get(t,''),f'${price:.2f}')
     st.caption(f'Yahoo Finance · 最近完整{minutes}分钟K线结束 {stamp_ct(end)} · '+(f'距今 {age:.1f} 分钟（非逐笔实时）' if market_open else '常规交易已结束 / 尚未开始，仅供复盘'))
@@ -828,26 +841,45 @@ def render_plan(expected,now,market_open,params):
     # Build plans from levels known before the trigger bar, not from its own high/low.
     prior=raw.iloc[:-1] if mode!='波段交易' else raw
     prev=float(live.Close.iloc[-2]) if len(live)>1 else price
-    ps,pr,_=local_zones(prior,prev,label)
+    ps,pr,prior_atr=local_zones(prior,prev,label)
     entry=stop=np.nan; trigger=False; setup=False
     if strat=='VCP突破':
         _,r=tracked_latest(data[t],b,params,market_ok); entry=float(r['pivot']); stop=float(r['stop']); setup=bool(r['setup']); trigger=bool(prev<=entry<price)
     elif strat=='压力突破' and pr:
-        entry=pr[0]['high']; stop=entry-1.25*atr; setup=True; trigger=bool(prev<=entry<price)
+        entry=pr[0]['high']; stop=entry-1.25*prior_atr; setup=True; trigger=bool(prev<=entry<price)
     elif strat=='支撑反弹' and ps:
-        entry=ps[0]['high']; stop=ps[0]['low']-.25*atr; setup=True; trigger=bool(live.Low.iloc[-1]<=entry<price and price>live.Open.iloc[-1])
+        entry=ps[0]['high']; stop=ps[0]['low']-.25*prior_atr; setup=True; trigger=bool(live.Low.iloc[-1]<=entry<price and price>live.Open.iloc[-1])
     rv=same_time_rvol(live) if minutes==5 else np.nan
     if minutes!=5:
         sess=session_bars(live); hist=live[live.index.date<sess.index[-1].date()]; hist=hist[hist.index.time<=sess.index[-1].time()]; gg=hist.groupby(hist.index.normalize()).Volume.agg(['sum','count']); gg=gg[gg['count']==len(sess)]; rv=float(sess.Volume.sum()/gg['sum'].mean()) if len(gg)>=2 and gg['sum'].mean()>0 else np.nan
     # Flag unusual provider volume, do not silently rewrite the raw bars.
-    vols=live.Volume; med=vols.shift(1).rolling(30,min_periods=15).median(); unusual=(med>0)&(vols>20*med); vol_ok=not bool(unusual.tail(1).any())
+    vols=live.Volume; med=vols.shift(1).rolling(30,min_periods=15).median(); unusual=(med>0)&(vols>20*med); vol_ok=not bool(unusual.any())
     if unusual.tail(100).any(): st.caption('成交量质量提示：存在超过前30根中位量20倍的柱，可能是集中成交或数据异常，原始值保留。')
     plan=trade_plan(entry,stop,capital,risk_pct,limit); actual=trade_plan(price,stop,capital,risk_pct,limit)
-    checks={'常规交易时段且近期完整行情':fresh,'有效形态/价位':setup,'完整K线触发':trigger,'同时段量比达标':bool(np.isfinite(rv) and rv>=params['min_rvol']),'最新成交量未触发异常标记':vol_ok,'大盘过滤':market_ok or not params['require_market'],'追高及风险限制':bool(actual and actual['shares']>0 and entry>0 and 0<=100*(price/entry-1)<=extension)}
+    ceiling=entry*(1+extension/100) if plan else np.nan
+    if plan:
+        ceiling=min(ceiling,stop/(1-limit/100)) if limit<100 else ceiling
+        # First overhead structure must offer at least 1R at the selected fill.
+        obstacles=[z['low'] for z in res if z['low']>entry]
+        if obstacles: ceiling=min(ceiling,(min(obstacles)+stop)/2)
+    feasible=bool(plan and ceiling>=entry and plan['risk_pct']<=limit)
+    checks={'常规交易时段且近期完整行情':fresh,'有效形态/价位':setup,'完整K线触发':trigger,'同时段量比达标':bool(np.isfinite(rv) and rv>=params['min_rvol']),'历史及最新成交量未触发异常标记':vol_ok,'大盘过滤':market_ok or not params['require_market'],'追高及风险限制':bool(actual and actual['shares']>0 and entry>0 and feasible and entry<=price<=ceiling)}
     confirmed=all(checks.values()); shown=actual if confirmed else plan
     st.markdown('### '+('BUY · 突破/反弹研究候选' if confirmed else 'WAIT · 暂不入场'))
     if not confirmed: st.caption('未通过：'+'、'.join(k for k,v in checks.items() if not v))
     st.markdown('**中文技术简报**')
+    trend=indicators(raw).iloc[-1]; direction='偏多' if trend.Close>trend.EMA20>trend.EMA50 else '偏空' if trend.Close<trend.EMA20<trend.EMA50 else '震荡或趋势不一致'
+    st.write('当前结构：'+direction+'（均线启发式，非预测）')
+    st.write('上涨情景：'+(f'收盘站上 ${res[0]["high"]:.2f} 后观察量价确认。' if res else '未识别可靠上方压力，不推测目标。'))
+    st.write('下跌情景：'+(f'跌破 ${sup[0]["low"]:.2f} 后观察下一支撑，不自动做空。' if sup else '未识别可靠下方支撑，谨慎观察。'))
+    st.write('震荡情景：支撑与压力之间反复波动时，等待完整K线确认。')
+    with st.expander('微观价位（超短线参考）'):
+        for title,zones in [('微观压力',micro_r),('微观支撑',micro_s)]:
+            for i,z in enumerate(zones,1): st.write(f'{title}{i} ${z["low"]:.2f}–${z["high"]:.2f}')
+    if feasible and not confirmed:
+        selected=st.number_input('假设成交价（仅用于规划）',min_value=float(entry),max_value=float(ceiling),value=float(entry),format='%.4f',key='fill_'+t+mode+strat+str(stamp)) if ceiling-entry>0.0001 else entry
+        shown=trade_plan(selected,stop,capital,risk_pct,limit)
+    elif not feasible: shown=None
     if sup: st.write(f'下方最近支撑 ${sup[0]["low"]:.2f}–${sup[0]["high"]:.2f}，距上沿 {100*(sup[0]["high"]/price-1):+.2f}%。若有效跌破下沿，观察下一支撑。')
     if res: st.write(f'上方最近压力 ${res[0]["low"]:.2f}–${res[0]["high"]:.2f}，距下沿 {100*(res[0]["low"]/price-1):+.2f}%。突破后仍需量价确认。')
     overlay=st.radio('图表显示',['简洁（支撑/压力）','交易计划','全部指标'],horizontal=True,key='plan_overlay')
@@ -873,12 +905,12 @@ def render_plan(expected,now,market_open,params):
     st.caption('多尺度已确认转折点及均线聚类；结构分是启发式分数，不是突破概率。')
     st.markdown('### 参考交易计划')
     if shown and setup and shown['risk_pct']<=limit:
-        st.write(f'参考入场 ${shown["entry"]:.2f}–${shown["entry"]*(1+extension/100):.2f} · 止损 ${shown["stop"]:.2f}')
+        st.write(f'允许规划区间 ${entry:.2f}–${ceiling:.2f} · 计算基准 ${shown["entry"]:.2f} · 止损 ${shown["stop"]:.2f}')
         st.write(f'风险距离 {shown["risk_pct"]:.2f}% · 风险预算内股数 {shown["shares"] if confirmed else 0}（未确认不提供执行仓位）')
         for i,v in enumerate(shown['targets'],1): st.write(f'理论TP{i}（{i}R） ${v:.2f}')
         obstacles=[z for z in res if z['low']>shown['entry']]
         if obstacles: st.write(f'最近上方结构目标 ${obstacles[0]["low"]:.2f} · 到该压力约 {(obstacles[0]["low"]-shown["entry"])/(shown["entry"]-shown["stop"]):.2f}R（非预测）')
-    else: st.warning('当前没有风险距离合格的交易计划，不显示不适用的远端止盈目标。')
+    else: st.warning('当前没有满足风险及上方空间要求的交易计划，不显示不适用的目标。')
     with st.expander('入场条件详情'):
         for k,v in checks.items(): st.write(('✅ ' if v else '未通过：')+k)
     if st.checkbox('显示 RSI / MACD 副图',key='osc_'+mode):
@@ -899,6 +931,7 @@ def render_plan(expected,now,market_open,params):
             st.write('行情非当前，暂停判断' if not fresh else 'STOP 触及参考止损' if price<=trailing else 'TP3' if rr>=3 else 'TP2' if rr>=2 else 'TP1' if rr>=1 else 'HOLD 观察')
     from urllib.parse import quote
     st.markdown(f'[在 TradingView 打开 {t}](https://www.tradingview.com/chart/?symbol={quote(t,safe="")})')
+    st.caption('成交量异常时保守暂停新信号，原始成交量及VWAP估算仍可能受影响。')
     st.caption('研究用途；日内/短线策略尚未独立回测，不自动下单，止损可能因跳空和滑点失效。')
 
 @st.cache_data(ttl=120,show_spinner=False,max_entries=20)
