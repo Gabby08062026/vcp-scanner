@@ -213,11 +213,11 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import pandas_market_calendars as mcal
 
-st.set_page_config(page_title='VCP Pro 6.5.0', layout='wide', page_icon='📈')
+st.set_page_config(page_title='VCP Pro 6.5.1', layout='wide', page_icon='📈')
 st.markdown("""<style>
 .block-container{max-width:980px;padding:2.6rem .75rem 1.5rem} [data-testid="stVerticalBlock"]{gap:.5rem} .vsummary>div{padding:5px!important} .vsummary b{font-size:19px!important} .vcard{border:1px solid #dce2e8;border-radius:14px;padding:13px;margin:0 0 4px;background:var(--secondary-background-color);color:var(--text-color)} .vhead{display:flex;align-items:center;justify-content:space-between;gap:8px}.vname{font-size:17px;font-weight:750}.vmuted{font-size:12px;opacity:.72}.vprice{font-size:23px;font-weight:750;text-align:right;font-variant-numeric:tabular-nums}.vgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:10px 0}.vtrack{height:5px;background:#9299a333;border-radius:5px;overflow:hidden}.vtrack i{display:block;height:100%;border-radius:5px}.vfoot{display:flex;justify-content:space-between;gap:5px;font-size:12px;flex-wrap:wrap}.vsummary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:8px 0}.vsummary>div{border:1px solid #dce2e8;border-radius:10px;padding:8px;text-align:center}.vsummary b{display:block;font-size:21px}.vcard svg{width:75px;height:35px;flex-shrink:0} @media(max-width:640px){.vprice{font-size:19px}.vname{font-size:15px}.vcard{padding:10px}.vgrid{gap:5px}.vcard svg{width:55px}}
 </style>""",unsafe_allow_html=True)
-st.markdown('## VCP Pro 6.5.0')
+st.markdown('## VCP Pro 6.5.1')
 st.caption('日线选股 · 关键价位与交易计划 · CT · Yahoo Finance 非保证实时')
 POOLS={'大盘':'QQQ SPY IWM TQQQ UPRO SOXL NVDL','科技巨头':'NVDA MSFT GOOGL AMZN META AAPL TSLA','半导体':'AVGO AMD TSM MU INTC MRVL ASML AMAT LRCX KLAC ARM QCOM','光通信':'AXTI AAOI COHR CRDO GLW LITE CIEN ANET','AI 云计算':'NBIS CRWV ORCL PLTR DELL HPE SMCI','存储':'SNDK STX WDC','医药':'XLV LLY NVO SMMT ABBV UNH AMGN MRK','防御':'KO WMT COST PG PEP','电力与数据中心':'VRT ETN GEV CEG VST PWR','网络安全':'PANW CRWD FTNT','能源':'XOM CVX COP SLB','金融':'JPM GS MS V MA','工业与航天':'CAT GE RTX RKLB','核能高波动':'OKLO SMR','软件':'CRM NOW ADBE SNOW','AI医疗':'TEM'}
 SECTORS={'XLK':'科技','SOXX':'半导体','XLV':'医药','XLF':'金融','XLE':'能源','XLU':'公用事业','XLP':'必需消费','XLY':'可选消费','XLI':'工业','XLC':'通信','XLRE':'房地产','XLB':'原材料'}
@@ -288,7 +288,7 @@ symbols=[t for t in dict.fromkeys(' '.join(POOLS[g] for g in groups).split()+cus
 if len(symbols)>120: st.error('最多扫描120只；请减少股票数量。'); st.stop()
 if not symbols or not sum(extra_weights.values()): st.warning('请选择股票并设置非零权重。'); st.stop()
 
-@st.cache_data(ttl=3600,show_spinner=False,max_entries=12)
+@st.cache_data(ttl=300,show_spinner=False,max_entries=12)
 def daily(tickers, expected, period="2y"):
     import yfinance as yf
     raw=yf.download(list(tickers),period=period,interval='1d',auto_adjust=True,group_by='ticker',threads=True,progress=False,timeout=15)
@@ -482,7 +482,7 @@ def dashboard():
     market_rows={t:(float(data[t].Close.iloc[-1]),float(data[t].Close.tail(50).mean())) for t in ['QQQ','SPY']}
     market_ok=all(c>m for c,m in market_rows.values())
     st.caption('大盘过滤依据：'+' · '.join(f'{t} {c:.2f} / SMA50 {m:.2f} ({"通过" if c>m else "未通过"})' for t,(c,m) in market_rows.items()))
-    st.caption(f'策略模式：{mode_live} · 日线数据缓存60分钟，盘中默认5分钟刷新')
+    st.caption(f'策略模式：{mode_live} · 日线数据缓存5分钟，盘中默认5分钟刷新')
     st.caption(f'扫描时间 {now.tz_convert(CT):%m/%d %H:%M:%S} CT · 完整日线 {data[benchmark].index[-1]:%Y-%m-%d} · 大盘过滤 {"通过" if market_ok else "未通过"}')
     results={}; cached,failures=daily_analysis(data,tuple(symbols),benchmark,expected,market_ok,params)
     for t in symbols:
@@ -930,9 +930,15 @@ def render_plan(expected,now,market_open,params):
     iv,period,minutes,label,limit,extension={'日内交易':('5m','5d',5,'5分钟',2.,.6),'短线交易':('30m','1mo',30,'30分钟',5.,1.5),'波段交易':('5m','5d',5,'日线',params['max_stop'],params['max_extension'])}[mode]
     try:
         data=daily(tuple(dict.fromkeys([t,benchmark,'QQQ','SPY'])),expected)
-        d=extended_indicators(data[t]); b=data[benchmark]
-        if any(data[k].index[-1]!=pd.Timestamp(expected) for k in [t,benchmark,'QQQ','SPY']): st.warning('日线不同步，暂停新计划。'); return
-        market_ok=all(data[k].Close.iloc[-1]>data[k].Close.tail(50).mean() for k in ['QQQ','SPY'])
+        if t not in data:
+            st.warning(f'{t} 暂无足够日线历史，无法计算。请使用侧栏重试日线数据。'); return
+        required=list(dict.fromkeys([t,benchmark,'QQQ','SPY']))
+        daily_sync=all(k in data and data[k].index[-1]==pd.Timestamp(expected) for k in required)
+        if not daily_sync:
+            st.warning('日线不同步：以下仅供历史复盘，暂停新入场信号及执行仓位。')
+            st.dataframe(pd.DataFrame([{'标的':k,'最新日线':str(data[k].index[-1].date()) if k in data else '缺失','预期交易日':expected} for k in required]),hide_index=True)
+        d=extended_indicators(data[t]); b=data.get(benchmark)
+        market_ok=daily_sync and all(data[k].Close.iloc[-1]>data[k].Close.tail(50).mean() for k in ['QQQ','SPY'])
         live=regular_complete(intraday((t,),period,iv).get(t),now,minutes)
         if live.empty: st.warning('暂无完整行情'); return
     except Exception as e: st.error(f'行情读取失败：{e}'); return
@@ -951,7 +957,7 @@ def render_plan(expected,now,market_open,params):
     prev=float(live.Close.iloc[-2]) if len(live)>1 else price
     ps,pr,prior_atr=local_zones(prior,prev,label)
     entry=stop=np.nan; trigger=False; setup=False
-    if strat=='VCP突破':
+    if strat=='VCP突破' and daily_sync:
         _,r=tracked_latest(data[t],b,params,market_ok); entry=float(r['pivot']); stop=float(r['stop']); setup=bool(r['setup']); trigger=bool(prev<=entry<price)
     elif strat=='压力突破' and pr:
         entry=pr[0]['high']; stop=entry-1.25*prior_atr; setup=True; trigger=bool(prev<=entry<price)
@@ -971,7 +977,7 @@ def render_plan(expected,now,market_open,params):
         obstacles=[z['low'] for z in res if z['low']>entry]
         if obstacles: ceiling=min(ceiling,(min(obstacles)+stop)/2)
     feasible=bool(plan and ceiling>=entry and plan['risk_pct']<=limit)
-    checks={'常规交易时段且近期完整行情':fresh,'有效形态/价位':setup,'完整K线触发':trigger,'同时段量比达标':bool(np.isfinite(rv) and rv>=params['min_rvol']),'历史及最新成交量未触发异常标记':vol_ok,'大盘过滤':market_ok or not params['require_market'],'追高及风险限制':bool(actual and actual['shares']>0 and entry>0 and feasible and entry<=price<=ceiling)}
+    checks={'日线同步且完整':daily_sync,'常规交易时段且近期完整行情':fresh,'有效形态/价位':setup,'完整K线触发':trigger,'同时段量比达标':bool(np.isfinite(rv) and rv>=params['min_rvol']),'历史及最新成交量未触发异常标记':vol_ok,'大盘过滤':market_ok or not params['require_market'],'追高及风险限制':bool(actual and actual['shares']>0 and entry>0 and feasible and entry<=price<=ceiling)}
     confirmed=all(checks.values()); shown=actual if confirmed else plan
     st.markdown('### '+('BUY · 突破/反弹研究候选' if confirmed else 'WAIT · 暂不入场'))
     if not confirmed: st.caption('未通过：'+'、'.join(k for k,v in checks.items() if not v))
@@ -985,10 +991,10 @@ def render_plan(expected,now,market_open,params):
     with st.expander('微观价位（超短线参考）'):
         for title,zones in [('微观压力',micro_r),('微观支撑',micro_s)]:
             for i,z in enumerate(zones,1): st.write(f'{title}{i} ${z["low"]:.2f}–${z["high"]:.2f}')
-    if feasible and not confirmed:
+    if feasible and not confirmed and daily_sync:
         selected=st.number_input('假设成交价（仅用于规划）',min_value=float(entry),max_value=float(ceiling),value=float(entry),format='%.4f',key='fill_'+t+mode+strat+str(stamp)) if ceiling-entry>0.0001 else entry
         shown=trade_plan(selected,stop,capital,risk_pct,limit)
-    elif not feasible: shown=None
+    elif not feasible or not daily_sync: shown=None
     if sup: st.write(f'下方最近支撑 ${sup[0]["low"]:.2f}–${sup[0]["high"]:.2f}，距上沿 {100*(sup[0]["high"]/price-1):+.2f}%。若有效跌破下沿，观察下一支撑。')
     if res: st.write(f'上方最近压力 ${res[0]["low"]:.2f}–${res[0]["high"]:.2f}，距下沿 {100*(res[0]["low"]/price-1):+.2f}%。突破后仍需量价确认。')
     overlay=st.radio('图表显示',['简洁（支撑/压力）','交易计划','全部指标'],horizontal=True,key='plan_overlay')
@@ -1013,7 +1019,8 @@ def render_plan(expected,now,market_open,params):
 .kp-card{border:1px solid rgba(140,150,160,.35);border-radius:16px;padding:16px;margin:8px 0 14px;background:var(--background-color);color:var(--text-color);font-variant-numeric:tabular-nums}
 .kp-name{font-size:17px;font-weight:750;margin-bottom:4px}.kp-row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.kp-top{margin:3px 0}.kp-price{font-size:32px;line-height:1.2}.kp-status{font-size:12px;opacity:.8;text-align:right}.kp-note{font-size:12px;opacity:.72;margin-top:4px}.kp-divider{border:0;border-top:1px solid rgba(140,150,160,.28);margin:14px 0}.kp-level{margin:12px 0}.kp-value{font-size:17px;font-weight:750}.kp-score{font-size:14px;font-weight:700;white-space:nowrap}.kp-track{height:7px;border-radius:5px;background:rgba(140,150,160,.18);overflow:hidden;margin-top:8px}.kp-track span{display:block;height:100%;border-radius:5px}.kp-current{background:var(--secondary-background-color);border-radius:9px;padding:12px;margin:16px 0;font-size:14px}.kp-current strong{font-size:23px;color:#397DC4}.kp-footer{margin-top:15px;line-height:1.5}@media(max-width:420px){.kp-card{padding:12px}.kp-value{font-size:15px}.kp-price{font-size:29px}.kp-current strong{font-size:20px}}
 </style>"""+key_price_card(t,mode,price,sup,res,end,market_open,confirmed,direction),unsafe_allow_html=True)
-    render_flow_panel(d,live,price,fresh,t)
+    st.caption(f'资金成本及日线指标截至 {d.index[-1].date()}，盘中价位时间见上。')
+    render_flow_panel(d,live,price,fresh and daily_sync,t)
     render_multi_levels(t,d,live,price,now)
     st.markdown('### 参考交易计划')
     if shown and setup and shown['risk_pct']<=limit:
