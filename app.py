@@ -213,13 +213,13 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import pandas_market_calendars as mcal
 
-st.set_page_config(page_title='VCP Pro 6.4.0', layout='wide', page_icon='📈')
+st.set_page_config(page_title='VCP Pro 6.5.0', layout='wide', page_icon='📈')
 st.markdown("""<style>
 .block-container{max-width:980px;padding:2.6rem .75rem 1.5rem} [data-testid="stVerticalBlock"]{gap:.5rem} .vsummary>div{padding:5px!important} .vsummary b{font-size:19px!important} .vcard{border:1px solid #dce2e8;border-radius:14px;padding:13px;margin:0 0 4px;background:var(--secondary-background-color);color:var(--text-color)} .vhead{display:flex;align-items:center;justify-content:space-between;gap:8px}.vname{font-size:17px;font-weight:750}.vmuted{font-size:12px;opacity:.72}.vprice{font-size:23px;font-weight:750;text-align:right;font-variant-numeric:tabular-nums}.vgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:10px 0}.vtrack{height:5px;background:#9299a333;border-radius:5px;overflow:hidden}.vtrack i{display:block;height:100%;border-radius:5px}.vfoot{display:flex;justify-content:space-between;gap:5px;font-size:12px;flex-wrap:wrap}.vsummary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:8px 0}.vsummary>div{border:1px solid #dce2e8;border-radius:10px;padding:8px;text-align:center}.vsummary b{display:block;font-size:21px}.vcard svg{width:75px;height:35px;flex-shrink:0} @media(max-width:640px){.vprice{font-size:19px}.vname{font-size:15px}.vcard{padding:10px}.vgrid{gap:5px}.vcard svg{width:55px}}
 </style>""",unsafe_allow_html=True)
-st.markdown('## VCP Pro 6.4.0')
+st.markdown('## VCP Pro 6.5.0')
 st.caption('日线选股 · 关键价位与交易计划 · CT · Yahoo Finance 非保证实时')
-POOLS={'大盘':'QQQ SPY IWM','科技巨头':'NVDA MSFT GOOGL AMZN META AAPL TSLA','半导体':'AVGO AMD TSM MU INTC MRVL ASML AMAT LRCX KLAC ARM QCOM','光通信':'AXTI AAOI COHR CRDO GLW LITE CIEN ANET','AI 云计算':'NBIS CRWV ORCL PLTR DELL HPE SMCI','存储':'SNDK STX WDC','医药':'XLV LLY NVO SMMT ABBV UNH AMGN MRK','防御':'KO WMT COST PG PEP','电力与数据中心':'VRT ETN GEV CEG VST PWR','网络安全':'PANW CRWD FTNT','能源':'XOM CVX COP SLB','金融':'JPM GS MS V MA','工业与航天':'CAT GE RTX RKLB','核能高波动':'OKLO SMR','软件':'CRM NOW ADBE SNOW','AI医疗':'TEM'}
+POOLS={'大盘':'QQQ SPY IWM TQQQ UPRO SOXL NVDL','科技巨头':'NVDA MSFT GOOGL AMZN META AAPL TSLA','半导体':'AVGO AMD TSM MU INTC MRVL ASML AMAT LRCX KLAC ARM QCOM','光通信':'AXTI AAOI COHR CRDO GLW LITE CIEN ANET','AI 云计算':'NBIS CRWV ORCL PLTR DELL HPE SMCI','存储':'SNDK STX WDC','医药':'XLV LLY NVO SMMT ABBV UNH AMGN MRK','防御':'KO WMT COST PG PEP','电力与数据中心':'VRT ETN GEV CEG VST PWR','网络安全':'PANW CRWD FTNT','能源':'XOM CVX COP SLB','金融':'JPM GS MS V MA','工业与航天':'CAT GE RTX RKLB','核能高波动':'OKLO SMR','软件':'CRM NOW ADBE SNOW','AI医疗':'TEM'}
 SECTORS={'XLK':'科技','SOXX':'半导体','XLV':'医药','XLF':'金融','XLE':'能源','XLU':'公用事业','XLP':'必需消费','XLY':'可选消费','XLI':'工业','XLC':'通信','XLRE':'房地产','XLB':'原材料'}
 NY='America/New_York'
 CT='America/Chicago'
@@ -391,7 +391,7 @@ def daily_analysis(data,symbols,benchmark,expected,market_ok,params):
         except Exception as e: failures.append(f'{t}: {e}')
     return out,failures
 
-page=st.radio('页面',['看板','交易计划','个股详情','板块轮动','排行榜','回测'],horizontal=True,label_visibility='collapsed',key='page51')
+page=st.radio('页面',['看板','交易计划','个股详情','板块轮动','排行榜','回测','市场多空','交易成长'],horizontal=True,label_visibility='collapsed',key='page51')
 if refresh_now: intraday.clear()
 if retry_daily: daily.clear(); daily_analysis.clear()
 
@@ -464,6 +464,10 @@ def dashboard():
     expected=completed.index[-1].date().isoformat()
     today_schedule=schedule.loc[schedule.index.date==now.date()]
     market_open=not today_schedule.empty and today_schedule.market_open.iloc[0]<=now<today_schedule.market_close.iloc[0]
+    if page=='交易成长':
+        render_journal(); return
+    if page=='市场多空':
+        render_market_research(expected,now,market_open); return
     if page=='回测':
         render_backtest(expected); return
     if page=='交易计划':
@@ -971,6 +975,7 @@ def render_plan(expected,now,market_open,params):
     confirmed=all(checks.values()); shown=actual if confirmed else plan
     st.markdown('### '+('BUY · 突破/反弹研究候选' if confirmed else 'WAIT · 暂不入场'))
     if not confirmed: st.caption('未通过：'+'、'.join(k for k,v in checks.items() if not v))
+    st.dataframe(pd.DataFrame([{'检查条件':k,'状态':'通过' if v else '未通过'} for k,v in checks.items()]),hide_index=True,use_container_width=True)
     st.markdown('**中文技术简报**')
     trend=indicators(raw).iloc[-1]; direction='偏多' if trend.Close>trend.EMA20>trend.EMA50 else '偏空' if trend.Close<trend.EMA20<trend.EMA50 else '震荡或趋势不一致'
     st.write('当前结构：'+direction+'（均线启发式，非预测）')
@@ -1009,6 +1014,7 @@ def render_plan(expected,now,market_open,params):
 .kp-name{font-size:17px;font-weight:750;margin-bottom:4px}.kp-row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.kp-top{margin:3px 0}.kp-price{font-size:32px;line-height:1.2}.kp-status{font-size:12px;opacity:.8;text-align:right}.kp-note{font-size:12px;opacity:.72;margin-top:4px}.kp-divider{border:0;border-top:1px solid rgba(140,150,160,.28);margin:14px 0}.kp-level{margin:12px 0}.kp-value{font-size:17px;font-weight:750}.kp-score{font-size:14px;font-weight:700;white-space:nowrap}.kp-track{height:7px;border-radius:5px;background:rgba(140,150,160,.18);overflow:hidden;margin-top:8px}.kp-track span{display:block;height:100%;border-radius:5px}.kp-current{background:var(--secondary-background-color);border-radius:9px;padding:12px;margin:16px 0;font-size:14px}.kp-current strong{font-size:23px;color:#397DC4}.kp-footer{margin-top:15px;line-height:1.5}@media(max-width:420px){.kp-card{padding:12px}.kp-value{font-size:15px}.kp-price{font-size:29px}.kp-current strong{font-size:20px}}
 </style>"""+key_price_card(t,mode,price,sup,res,end,market_open,confirmed,direction),unsafe_allow_html=True)
     render_flow_panel(d,live,price,fresh,t)
+    render_multi_levels(t,d,live,price,now)
     st.markdown('### 参考交易计划')
     if shown and setup and shown['risk_pct']<=limit:
         st.write(f'允许规划区间 ${entry:.2f}–${ceiling:.2f} · 计算基准 ${shown["entry"]:.2f} · 止损 ${shown["stop"]:.2f}')
@@ -1050,5 +1056,117 @@ def extended_quote(t):
     a,b=cal.market_open.iloc[0],cal.market_close.iloc[0]; q=q[(q.index.date==now.date())&((q.index<a)|(q.index>=b))]
     if q.empty: return None
     k=q.index[-1]; return f'{"盘前" if k<a else "盘后"}最近完整5分钟 ${q.Close.iloc[-1]:.2f} · {stamp_ct(k+pd.Timedelta(minutes=5))}（可能延迟，不用于常规盘信号）'
+
+def research_series(raw):
+    x=flow_proxy(raw); v=x.Volume.clip(lower=0); signed=x.proxy_delta
+    x['pressure10']=100*signed.rolling(10).sum()/v.rolling(10).sum().replace(0,np.nan)
+    x['cum60']=x.pressure5.rolling(60).sum()/5 # rolling sum of overlapping pressure; research only
+    x['short_z']=(x.Close/x.Close.shift(5)-1)/(x.Close.pct_change().rolling(60).std()*np.sqrt(5)).replace(0,np.nan)
+    x['mid_z']=(x.Close/x.Close.shift(20)-1)/(x.Close.pct_change().rolling(60).std()*np.sqrt(20)).replace(0,np.nan)
+    return x
+
+
+def research_state(x):
+    a=x.iloc[-1]; p=x.pressure20; z=a.mid_z
+    if not np.isfinite([a.short_z,z,p.iloc[-1],p.iloc[-4]]).all(): return '数据不足','未评级'
+    rising=bool(p.iloc[-1]>p.iloc[-2]>p.iloc[-3]); prior=x.mid_z.iloc[-10:].min(); short_prior=x.short_z.iloc[-5:].min()
+    state='累计压力代理连续改善' if rising else '累计压力代理未确认改善'
+    # Independent experimental tier; not a reconstruction of proprietary levels.
+    if prior<=-3: base=7; extreme=prior
+    elif prior<=-2: base=4; extreme=prior
+    elif short_prior<=-1.5: base=1; extreme=short_prior
+    else: return state,'无超跌候选'
+    recovered=bool(a.Close>x.EMA20.iloc[-1] and a.Close>x.High.iloc[-6:-1].max())
+    return state,f'{base+int(rising)+int(rising and recovered)}级研究候选（'+('价格确认' if rising and recovered else '待确认')+'）'
+
+
+def render_market_research(expected,now,market_open):
+    st.subheader('市场多空量化监测中心')
+    st.caption('独立OHLCV模型，非滕叔指标。NYSE及NASDAQ逐笔买力无授权数据，以SPY、QQQ、IWM作为指数代理；不代表交易所全市场。')
+    ts=('SPY','QQQ','IWM'); data={}; live={}
+    try: data=daily(ts,expected)
+    except Exception: st.warning('日线不可用')
+    try: live=intraday(ts)
+    except Exception: st.warning('盘中行情不可用')
+    rows=[]; series={}
+    for t in ts:
+        if t not in data or data[t].index[-1]!=pd.Timestamp(expected): continue
+        x=research_series(data[t]); a=x.iloc[-1]; state,tier=research_state(x); series[t]=x
+        q=regular_complete(live.get(t),now,5); s=session_bars(q); power=np.nan
+        if s is not None and not s.empty and market_open and s.index[-1].date()==now.date() and 0<=(now-s.index[-1]-pd.Timedelta(minutes=5)).total_seconds()<=600:
+            v=s.Volume.tail(3).sum(); r=s.tail(3); power=100*((2*r.Close-r.High-r.Low)/(r.High-r.Low).replace(0,np.nan)).fillna(0).clip(-1,1).mul(r.Volume).sum()/v if v>0 else np.nan
+        rows.append({'指数':t,'盘中压力%':power,'5日%':a.pressure5,'10日%':a.pressure10,'20日%':a.pressure20,'60日%':a.pressure60,'短动能Z':a.short_z,'中动能Z':a.mid_z,'状态':state,'独立评级':tier})
+    if rows: st.dataframe(pd.DataFrame(rows).round(2),hide_index=True,use_container_width=True)
+    else: st.warning('无同步完整日线，暂停判断。')
+    if series:
+        t=st.selectbox('查看历史曲线',list(series)); x=series[t]; st.line_chart(x[['pressure5','pressure10','pressure20','pressure60']].tail(120)); st.line_chart(x[['short_z','mid_z']].tail(120))
+        if all(t in series for t in ('SPY','QQQ')):
+            p=pd.concat([series[t].pressure20.rename(t) for t in ('SPY','QQQ')],axis=1).dropna(); p['双指数累计压力代理']=p.mean(axis=1).rolling(60).sum(); st.line_chart(p[['双指数累计压力代理']].tail(180)); st.caption('双指数20日压力等权均值的60日滚动和，单位为百分点之和；不是纽纳原始累计买力。')
+    with st.expander('原版阈值资料（手动输入，不与代理混用）',expanded=True):
+        kind=st.selectbox('原版指标',['交易所实时买力','交易所中线多空','纽纳中线累计买力','SPY短线动能','QQQ短线动能','SPY中线动能','QQQ/罗素中线动能']); val=st.text_input('手动输入原版数值（留空不判断）'); prev=st.text_input('上一次原版累计买力（可选）'); curr=st.text_input('本次原版累计买力（可选）')
+        rules={'交易所实时买力':'−2至2温和；>4强劲；>8爆买；<−4抛售；<−8严重抛售（原文疑似笔误，暂按此解释）','交易所中线多空':'通常±100，极端±120；≤−100超跌观察，累计买力回升才可进一步确认','纽纳中线累计买力':'历史参考：2020年3000多，2022年−2000多，不是固定触发线','SPY短线动能':'≥80超买，<30超跌，<−10高度超跌','QQQ短线动能':'60–70严重超买，15–20严重超卖；区间外延伸仅研究','SPY中线动能':'通常±150；原文−121超卖；历史−250对应7级、−284对应9级（非触发公式）','QQQ/罗素中线动能':'历史波段峰值可超过±200；无明确买点阈值'}
+        st.write(rules[kind])
+        if val.strip():
+            try:
+                v=float(val); assert np.isfinite(v)
+                if kind=='交易所实时买力': msg='爆买' if v>8 else '强劲' if v>4 else '严重抛售（推断）' if v<-8 else '抛售' if v<-4 else '温和' if abs(v)<=2 else '过渡区'
+                elif kind=='交易所中线多空': msg='空方极值，观察反弹' if v<=-100 else '多方极端区' if v>=100 else '常见区间'
+                elif kind=='SPY短线动能': msg='高度超跌' if v<-10 else '超跌' if v<30 else '超买' if v>=80 else '常见区间'
+                elif kind=='QQQ短线动能': msg='严重超卖或更低（延伸研究）' if v<=20 else '严重超买或更高（延伸研究）' if v>=60 else '常见区间'
+                else: msg='仅历史参考，不自动评级'
+                st.info(msg)
+            except (ValueError,AssertionError): st.warning('请输入有限数字')
+        if prev.strip() and curr.strip():
+            try: st.write('累计买力本次回升（单次变化不足以确认反转）' if float(curr)>float(prev) else '累计买力未回升')
+            except ValueError: st.warning('累计买力请输入数字')
+    st.caption('独立评级：过去5日短动能Z≤−1.5为1级观察；过去10日中动能Z≤−2为4级、≤−3为7级；20日压力连续两次上升加一级，再同时站上EMA20和前5日高点加一级。未回测，不是滕叔买点。')
+
+
+def render_multi_levels(t,d,live,price,now):
+    st.markdown('### 多周期关键点位')
+    frames={'日线':d,'周线':weekly(d)}
+    if st.checkbox('同时加载5 / 15 / 60分钟关键线',key='multi_'+t):
+        for n in (5,15,60):
+            try: frames[f'{n}分钟']=regular_complete(intraday((t,),'5d' if n<60 else '1mo',f'{n}m').get(t),now,n)
+            except Exception: pass
+    rows=[]
+    for label,q in frames.items():
+        if q is None or len(q)<30: continue
+        s,r,_=local_zones(q,price,label)
+        # Prior completed extremes are reference levels, not confirmed resistance.
+        for side,zs in [('支撑',s),('压力',r)]:
+            for i,z in enumerate(zs,1): rows.append({'周期':label,'类型':side+str(i),'下沿':z['low'],'上沿':z['high'],'依据':z['sources']})
+        for n in (20,60):
+            if len(q)>=n:
+                for side,v in [('历史高点',q.High.tail(n).max()),('历史低点',q.Low.tail(n).min())]: rows.append({'周期':label,'类型':f'{n}根{side}','下沿':v,'上沿':v,'依据':'完整K线区间极值'})
+    if rows: st.dataframe(pd.DataFrame(rows).round(2),hide_index=True,use_container_width=True)
+    st.caption('历史高低点为补充参考，并非必然有效支撑或阻力；不同周期独立计算。')
+    x=research_series(d); state,tier=research_state(x); st.write(f'独立九级研究：{tier} · {state}'); st.write('5/10/20/60日压力代理：'+' / '.join(fmt(x.iloc[-1][f'pressure{n}'])+'%' for n in (5,10,20,60)))
+
+
+def render_journal():
+    st.subheader('交易成长 · 纪律与复盘')
+    st.caption('本页记录仅在当前会话保存，请下载CSV备份，下次可导入。手动记录已平仓交易，不连接券商。')
+    columns=['日期','标的','类型','级别','净盈亏','初始风险','纪律通过','纪律总数','备注']
+    if 'journal650' not in st.session_state: st.session_state.journal650=pd.DataFrame(columns=columns)
+    upload=st.file_uploader('导入历史日志CSV',type=['csv'])
+    if upload and st.button('载入并替换当前日志'):
+        try:
+            df=pd.read_csv(upload); assert set(columns)<=set(df.columns); df=df[columns]; df['日期']=pd.to_datetime(df['日期'],errors='raise').dt.date.astype(str)
+            for k in ['级别','净盈亏','初始风险','纪律通过','纪律总数']: df[k]=pd.to_numeric(df[k],errors='raise'); assert np.isfinite(df[k]).all()
+            assert (df['初始风险']>0).all() and (df['纪律总数']>0).all() and (df['纪律通过']>=0).all() and (df['纪律通过']<=df['纪律总数']).all(); st.session_state.journal650=df
+        except Exception: st.error('CSV格式或数值无效')
+    with st.form('journal_form',clear_on_submit=True):
+        dt=st.date_input('平仓日期'); t=st.text_input('标的'); typ=st.selectbox('交易类型',['短线','中线','长线','期权']); level=st.selectbox('手动买点级别（0=未知）',list(range(10))); pnl=st.number_input('已实现净盈亏（含费用，美元）',value=0.); r=st.number_input('初始计划风险（美元）',min_value=.01,value=50.); checks=[st.checkbox(k) for k in ['符合策略','完整K线确认','设置止损','仓位合规','没有追高','有时间监控或安排预警','已复盘']]; note=st.text_area('备注'); save=st.form_submit_button('记录交易')
+    if save and t.strip(): st.session_state.journal650=pd.concat([st.session_state.journal650,pd.DataFrame([[str(dt),t.upper().strip(),typ,level,pnl,r,sum(checks),len(checks),note]],columns=columns)],ignore_index=True)
+    df=st.session_state.journal650; st.dataframe(df,hide_index=True,use_container_width=True); st.download_button('下载日志CSV',df.to_csv(index=False).encode('utf-8-sig'),'trade_journal.csv','text/csv')
+    if not df.empty:
+        window=st.selectbox('复盘范围',['最近7天','最近30天','全部']); a=df.sort_values('日期',kind='stable'); dates=pd.to_datetime(a['日期']); today=pd.Timestamp.now(tz=CT).tz_localize(None).normalize(); a=a[(dates<=today)&(dates>=today-pd.Timedelta(days=6 if window=='最近7天' else 29))] if window!='全部' else a
+        if not a.empty:
+            p=a['净盈亏'].astype(float); eq=np.r_[0,p.cumsum()]; loss=-p[p<0].sum(); st.write(f'交易 {len(a)} 次 · 胜率 {(p>0).mean()*100:.1f}% · 净盈亏 ${p.sum():.2f} · 已平仓最大回撤 ${max(np.maximum.accumulate(eq)-eq):.2f}'); st.write(f'盈利因子 {fmt(p[p>0].sum()/loss) if loss>0 else "无亏损样本"} · 平均R {(p/a["初始风险"].astype(float)).mean():.2f} · 纪律执行率 {100*a["纪律通过"].sum()/a["纪律总数"].sum():.1f}%'); st.write('按级别复盘'); st.dataframe(a.groupby('级别')['净盈亏'].agg(['count','sum','mean']),use_container_width=True)
+    st.markdown('### 阶段目标（原文参考，非收益预测）'); st.table(pd.DataFrame([['1个月',1,0,'—','30%+'],['3个月',2,1,'—','50%+'],['半年',3,2,'—','60%'],['一年',5,3,'识别长线机会','70%']],columns=['阶段','短线盈利次数','中线盈利次数','长线','期权胜率参考']))
+    st.caption('原文短线收益目标3%/5%/累计10%/15%，中线10%/累计15%/20%，长线30%+；不作为盈利承诺。盈利次数不等于策略执行正确。')
+    stop_pct=st.number_input('假设止损幅度 %',min_value=.1,max_value=100.,value=5.); avail=st.number_input('可用现金（美元）',min_value=0.,value=float(capital)); budget=capital*risk_pct/100; st.write(f'单笔风险预算 ${budget:,.2f} · 风险约束仓位上限 ${min(capital,avail,budget/(stop_pct/100)):,.2f}'); st.caption('原文仓位参考：短线2%，中线20–50%，长线60–90%；本程序不自动采用这些高仓位比例，杠杆ETF有每日重置与跳空风险。')
+
 
 dashboard()
