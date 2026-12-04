@@ -213,11 +213,11 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import pandas_market_calendars as mcal
 
-st.set_page_config(page_title='VCP Pro 6.5.2', layout='wide', page_icon='📈')
+st.set_page_config(page_title='VCP Pro 6.5.3', layout='wide', page_icon='📈')
 st.markdown("""<style>
 .block-container{max-width:980px;padding:2.6rem .75rem 1.5rem} [data-testid="stVerticalBlock"]{gap:.5rem} .vsummary>div{padding:5px!important} .vsummary b{font-size:19px!important} .vcard{border:1px solid #dce2e8;border-radius:14px;padding:13px;margin:0 0 4px;background:var(--secondary-background-color);color:var(--text-color)} .vhead{display:flex;align-items:center;justify-content:space-between;gap:8px}.vname{font-size:17px;font-weight:750}.vmuted{font-size:12px;opacity:.72}.vprice{font-size:23px;font-weight:750;text-align:right;font-variant-numeric:tabular-nums}.vgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:10px 0}.vtrack{height:5px;background:#9299a333;border-radius:5px;overflow:hidden}.vtrack i{display:block;height:100%;border-radius:5px}.vfoot{display:flex;justify-content:space-between;gap:5px;font-size:12px;flex-wrap:wrap}.vsummary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:8px 0}.vsummary>div{border:1px solid #dce2e8;border-radius:10px;padding:8px;text-align:center}.vsummary b{display:block;font-size:21px}.vcard svg{width:75px;height:35px;flex-shrink:0} @media(max-width:640px){.vprice{font-size:19px}.vname{font-size:15px}.vcard{padding:10px}.vgrid{gap:5px}.vcard svg{width:55px}}
 </style>""",unsafe_allow_html=True)
-st.markdown('## VCP Pro 6.5.2')
+st.markdown('## VCP Pro 6.5.3')
 st.caption('日线选股 · 关键价位与交易计划 · CT · Yahoo Finance 非保证实时')
 POOLS={'大盘':'QQQ SPY IWM TQQQ UPRO SOXL NVDL','科技巨头':'NVDA MSFT GOOGL AMZN META AAPL TSLA','半导体':'AVGO AMD TSM MU INTC MRVL ASML AMAT LRCX KLAC ARM QCOM','光通信':'AXTI AAOI COHR CRDO GLW LITE CIEN ANET','AI 云计算':'NBIS CRWV ORCL PLTR DELL HPE SMCI','存储':'SNDK STX WDC','医药':'XLV LLY NVO SMMT ABBV UNH AMGN MRK','防御':'KO WMT COST PG PEP','电力与数据中心':'VRT ETN GEV CEG VST PWR','网络安全':'PANW CRWD FTNT','能源':'XOM CVX COP SLB','金融':'JPM GS MS V MA','工业与航天':'CAT GE RTX RKLB','核能高波动':'OKLO SMR','软件':'CRM NOW ADBE SNOW','AI医疗':'TEM'}
 SECTORS={'XLK':'科技','SOXX':'半导体','XLV':'医药','XLF':'金融','XLE':'能源','XLU':'公用事业','XLP':'必需消费','XLY':'可选消费','XLI':'工业','XLC':'通信','XLRE':'房地产','XLB':'原材料'}
@@ -291,7 +291,7 @@ if not symbols or not sum(extra_weights.values()): st.warning('请选择股票�
 @st.cache_data(ttl=300,show_spinner=False,max_entries=12)
 def daily(tickers, expected, period="2y"):
     import yfinance as yf
-    try: raw=yf.download(list(tickers),period=period,interval='1d',auto_adjust=True,group_by='ticker',threads=True,progress=False,timeout=15)
+    try: raw=yf.download(list(tickers),period=period,interval='1d',auto_adjust=False,group_by='ticker',threads=True,progress=False,timeout=15)
     except Exception: raw=pd.DataFrame()
     out={}; today=pd.Timestamp.now(tz=NY).date()
     for t in tickers:
@@ -304,7 +304,7 @@ def daily(tickers, expected, period="2y"):
     priority=list(dict.fromkeys([x for x in ('SPY','QQQ',benchmark) if x in tickers]+list(tickers)))
     for t in [x for x in priority if x not in out or out[x].index[-1]!=pd.Timestamp(expected)][:5]:
         try:
-            d=yf.Ticker(t).history(period=period,interval='1d',auto_adjust=True,timeout=10)
+            d=yf.Ticker(t).history(start=(pd.Timestamp(expected)-pd.DateOffset(years=2)).date().isoformat(),end=(pd.Timestamp(expected)+pd.Timedelta(days=1)).date().isoformat(),interval='1d',auto_adjust=False,timeout=10)
             d.index=pd.DatetimeIndex(d.index).tz_localize(None).normalize()
             d=d[d.index<=pd.Timestamp(expected)].dropna(subset=['Open','High','Low','Close','Volume']).sort_index()
             if len(d)>=252 and (t not in out or d.index[-1]>=out[t].index[-1]): out[t]=d
@@ -314,7 +314,7 @@ def daily(tickers, expected, period="2y"):
 @st.cache_data(ttl=120,show_spinner=False,max_entries=20)
 def intraday(tickers,period='5d',interval='5m'):
     import yfinance as yf
-    raw=yf.download(list(tickers),period=period,interval=interval,auto_adjust=True,group_by='ticker',threads=True,progress=False,timeout=15,prepost=False)
+    raw=yf.download(list(tickers),period=period,interval=interval,auto_adjust=False,group_by='ticker',threads=True,progress=False,timeout=15,prepost=False)
     out={}
     for t in tickers:
         try:
@@ -327,7 +327,7 @@ def intraday(tickers,period='5d',interval='5m'):
         except (KeyError,ValueError,TypeError): continue
     for t in [x for x in tickers if x not in out][:2]:
         try:
-            d=yf.Ticker(t).history(period=period,interval=interval,auto_adjust=True,timeout=8,prepost=False).dropna(subset=['Open','High','Low','Close','Volume'])
+            d=yf.Ticker(t).history(period=period,interval=interval,auto_adjust=False,timeout=8,prepost=False).dropna(subset=['Open','High','Low','Close','Volume'])
             idx=pd.DatetimeIndex(d.index); d.index=idx.tz_localize('UTC').tz_convert(NY) if idx.tz is None else idx.tz_convert(NY)
             d=d.between_time('09:30','15:59').sort_index()
             if not d.empty: out[t]=d
@@ -404,7 +404,7 @@ def daily_analysis(data,symbols,benchmark,expected,market_ok,params):
     return out,failures
 
 page=st.radio('页面',['看板','交易计划','个股详情','板块轮动','排行榜','回测','市场多空','交易成长'],horizontal=True,label_visibility='collapsed',key='page51')
-if refresh_now: intraday.clear()
+if refresh_now: intraday.clear(); daily.clear(); daily_analysis.clear(); extended_quote.clear() if 'extended_quote' in globals() else None
 if retry_daily: daily.clear(); daily_analysis.clear()
 
 def sector_return(d,b,q,qb,sessions,expected,now,market_open,horizon):
@@ -469,6 +469,22 @@ def render_sectors(expected,now,market_open,schedule):
     st.caption('不同时间的数据分别排名；缺失数据不填零。')
 
 @st.fragment(run_every=(interval or None) if page!='回测' else None)
+def quote_snapshot(d, q, now, schedule):
+    """Price and return refer to the same exchange session; no guessed close."""
+    days=schedule[schedule.market_open<=now]
+    if days.empty: return np.nan,None,np.nan,'无交易日',False
+    row=days.iloc[-1]; day=pd.Timestamp(days.index[-1]).normalize(); closed=now>=row.market_close
+    prior=days.index[-2] if len(days)>1 else None
+    base=float(d.loc[prior,'Close']) if prior is not None and prior in d.index else np.nan
+    if closed and day in d.index:
+        price=float(d.loc[day,'Close']); stamp=row.market_close; source='日线收盘'; official=True
+    elif q is not None and not q.empty and q.index[-1].date()==day.date():
+        price=float(q.Close.iloc[-1]); stamp=min(q.index[-1]+pd.Timedelta(minutes=5),row.market_close); source='收盘分钟参考（非正式收盘）' if closed else '盘中完整5分钟'; official=False
+    else:
+        return np.nan,None,np.nan,'当日行情缺失',False
+    change=100*(price/base-1) if np.isfinite(base) and base>0 else np.nan
+    return price,stamp,change,source,official
+
 def dashboard():
     now=pd.Timestamp.now(tz=NY); params=strategy_params(mode_live); tickers=tuple(dict.fromkeys([benchmark,'QQQ','SPY','^VIX']+symbols+list(SECTORS)))
     schedule=mcal.get_calendar('NYSE').schedule(start_date=now.date()-pd.Timedelta(days=14),end_date=now.date())
@@ -500,7 +516,7 @@ def dashboard():
         st.info('没有共同日线，无法计算相对强度。以下仅显示可用行情；可在侧栏重试。')
         st.dataframe(pd.DataFrame([{'标的':t,'历史收盘':float(d.Close.iloc[-1]),'日期':str(d.index[-1].date())} for t,d in data.items()]),hide_index=True)
         return
-    data=aligned; expected=end.date().isoformat()
+    raw_daily=data; data=aligned; expected=end.date().isoformat()
     market_rows={t:(float(data[t].Close.iloc[-1]),float(data[t].Close.tail(50).mean())) for t in ['QQQ','SPY']}
     market_ok=all(c>m for c,m in market_rows.values())
     st.caption('大盘过滤依据：'+' · '.join(f'{t} {c:.2f} / SMA50 {m:.2f} ({"通过" if c>m else "未通过"})' for t,(c,m) in market_rows.items()))
@@ -510,15 +526,14 @@ def dashboard():
     for t in symbols:
         try:
             if t not in cached: continue
-            d=data[t]; b=data[benchmark]; close,r,z=cached[t]; q=live.get(t); s=session_bars(q)
-            price=float(s.Close.iloc[-1]) if s is not None else np.nan; stamp=s.index[-1] if s is not None else None
+            d=data[t]; b=data[benchmark]; close,r,z=cached[t]; q=regular_complete(live.get(t),now,5); s=session_bars(q)
+            price,stamp,change,source,official=quote_snapshot(raw_daily[t],q,now,schedule)
             age=(now-stamp).total_seconds()/60 if stamp is not None else np.inf
             fresh=bool(sync and stamp is not None and stamp.date()==now.date() and 0<=age<=10 and market_open)
-            change=100*(price/d.Close.iloc[-1]-1) if stamp is not None and stamp.date()>d.index[-1].date() else np.nan
-            rv=same_time_rvol(q) if q is not None else np.nan; pivot=r['pivot']; stop=r['stop']; dist=100*(price/pivot-1) if pivot>0 else np.nan; risk=100*(price-stop)/price if price>0 else np.nan
+            rv=same_time_rvol(q) if not q.empty and stamp is not None and q.index[-1].date()==stamp.date() else np.nan; pivot=r['pivot']; stop=r['stop']; dist=100*(price/pivot-1) if pivot>0 else np.nan; risk=100*(price-stop)/price if price>0 else np.nan
             checks={'日线形态合格':r['setup'],'最新盘中数据':fresh,'价格突破枢轴':bool(0<dist<=params['max_extension']),'同时段量比达标':bool(rv>=params['min_rvol']),'风险距离合格':bool(stop>0 and 0<risk<=params['max_stop']),'大盘过滤':market_ok or not params['require_market']}
-            entry=100*sum(checks.values())/len(checks)
-            if not fresh: status='行情非当前'
+            entry=100*sum(checks.values())/len(checks) if fresh else np.nan
+            if not fresh: status=source if not market_open else '行情未同步/非当前'
             elif pd.notna(r['support']) and s.Low.min()<r['support']: status='支撑失效'
             elif all(checks.values()): status='盘中突破候选'
             elif r['setup'] and -3<=dist<=0: status='接近突破'
@@ -533,8 +548,10 @@ def dashboard():
                 if len(aligned)>20: sector_rs=100*((aligned.iloc[-1,0]/aligned.iloc[-21,0])/(aligned.iloc[-1,1]/aligned.iloc[-21,1])-1)
             bounded=lambda a: float(np.clip(a,0,100)) if np.isfinite(a) else np.nan
             factors={'趋势':r['trend'],'相对强度':r['rs'],'VCP结构':bounded(35*len(r['pairs'])),'成交量':r['scores']['成交量'],'ATR':bounded(100*(1.5-r['atr_ratio'])),'布林带':bounded(100*(1.5-r['bbw_ratio'])),'价格结构':r['scores']['价格结构'],'突破量比':bounded(50*rv/params['min_rvol']),'VWAP':bounded(50+500*(price/vwap-1)) if vwap>0 else np.nan,'MACD':bounded(50+1000*z.MACDhist/z.Close),'RSI':bounded(z.RSI),'板块强弱':bounded(50+3*sector_rs)}
+            if not fresh:
+                factors['突破量比']=np.nan; factors['VWAP']=np.nan
             den=sum(extra_weights[k] for k,v in factors.items() if np.isfinite(v)); composite=sum(extra_weights[k]*v for k,v in factors.items() if np.isfinite(v))/den if den else np.nan
-            results[t]=dict(sector_rs=sector_rs,factors=factors,composite=composite,coverage=den/sum(extra_weights.values()),vwap=vwap,z=z,r=r,close=close,price=price,stamp=stamp,change=change,rv=rv,status=status,entry=entry,checks=checks,risk=risk,dist=dist,fresh=fresh)
+            results[t]=dict(source=source,official=official,analysis_date=d.index[-1].date(),sector_rs=sector_rs,factors=factors,composite=composite,coverage=den/sum(extra_weights.values()),vwap=vwap,z=z,r=r,close=close,price=price,stamp=stamp,change=change,rv=rv,status=status,entry=entry,checks=checks,risk=risk,dist=dist,fresh=fresh)
         except Exception as e: failures.append(f'{t}: {e}')
     if failures:
         with st.expander(f'未分析 {len(failures)} 只（数据缺失或不足）'): st.write('；'.join(failures))
@@ -542,10 +559,10 @@ def dashboard():
     def stat(label,value): return f'<div><span class="vmuted">{label}</span><b>{value}</b></div>'
     market_cards=[]
     for t in ['QQQ','SPY','^VIX']:
-        q=session_bars(live.get(t)); market_cards.append(stat(t,fmt(float(q.Close.iloc[-1])) if q is not None else '—') .replace('</div>',f'<span class="vmuted">{stamp_ct(q.index[-1]) if q is not None else "无行情"}</span></div>'))
+        q=regular_complete(live.get(t),now,5); px,ts,_,src,_=quote_snapshot(raw_daily.get(t,pd.DataFrame()),q,now,schedule); market_cards.append(stat(t,fmt(px)).replace('</div>',f'<span class="vmuted">{stamp_ct(ts)} · {src}</span></div>'))
     st.markdown('<div class="vsummary">'+''.join(market_cards)+'</div>',unsafe_allow_html=True)
     st.markdown('<div class="vsummary">'+stat('扫描',f'{len(results)}/{len(symbols)}')+stat('接近突破',sum(x['status']=='接近突破' for x in results.values()))+stat('突破候选',sum(x['status']=='盘中突破候选' for x in results.values()))+'</div>',unsafe_allow_html=True)
-    st.caption('最近5分钟K线价（可能未完成），非逐笔实时；日线在交易所收盘20分钟后才纳入，评分不是胜率。')
+    st.caption('收盘优先采用日线Close；缺失时显示完整分钟参考，不视为正式收盘。历史评分与报价日期分别标注；非盘中有效行情不计算入场分。')
     if page=='看板':
         counts=[sum(lo<=x['r']['trend']<hi for x in results.values()) for lo,hi in [(80,101),(65,80),(45,65),(25,45),(0,25)]]
         labels=['强多','偏多','中性','偏弱','弱势']; colors=['#24785c','#72ad96','#b89a48','#cc7882','#ad3b50']
@@ -568,12 +585,13 @@ def dashboard():
             for label,v in [('趋势',r['trend']),('VCP',r['shape']),('综合',x['composite']),('入场',x['entry'])]:
                 c=color(v) if np.isfinite(v) else '#999'; width=max(0,min(100,v)) if np.isfinite(v) else 0
                 bars+=f'<div><span class="vmuted">{label}</span> <b style="color:{c};font-size:13px">{fmt(v) if not np.isfinite(v) else round(v)}</b><div class="vtrack"><i style="width:{width}%;background:{c}"></i></div></div>'
-            gap=100*(r['pivot']/x['price']-1) if x['price']>0 else np.nan
+            gap=x['dist']
             age_text=fmt((now-x['stamp']).total_seconds()/60) if x['stamp'] is not None else '—'
             q=session_bars(live.get(t)); name=html.escape(NAMES.get(t,'')); sym=html.escape(t)
-            st.markdown(f'<div class="vcard"><div class="vhead"><div><div class="vname">{sym} {name}</div><div class="vmuted">{x["status"]}</div></div>{spark(q,col)}<div><div class="vprice">{fmt(x["price"])}</div><div style="text-align:right;color:{col};font-size:13px">{ch}</div></div></div><div class="vgrid">{bars}</div><div class="vfoot"><span>Pivot {fmt(r["pivot"])}</span><span>距Pivot {fmt(gap)}%</span><span>量比 {fmt(x["rv"])}</span></div><div class="vmuted">{stamp_ct(x["stamp"])} · {age_text}分钟前 · 评分覆盖 {x["coverage"]:.0%} · 相对行业20日 {fmt(x["sector_rs"])}%</div></div>',unsafe_allow_html=True)
+            st.markdown(f'<div class="vcard"><div class="vhead"><div><div class="vname">{sym} {name}</div><div class="vmuted">{x["status"]}</div></div>{spark(q,col)}<div><div class="vprice">{fmt(x["price"])}</div><div style="text-align:right;color:{col};font-size:13px">{ch}</div></div></div><div class="vgrid">{bars}</div><div class="vfoot"><span>Pivot {fmt(r["pivot"])}</span><span>相对Pivot {fmt(gap)}%</span><span>量比 {fmt(x["rv"])}</span></div><div class="vmuted">{stamp_ct(x["stamp"])} · {x["source"]} · 日线评分截至 {x["analysis_date"]} · 评分覆盖 {x["coverage"]:.0%} · 相对行业20日 {fmt(x["sector_rs"])}%</div></div>',unsafe_allow_html=True)
             with st.expander(f'{t} 展开分析'):
-                st.write(' · '.join(('✓ ' if v else '✗ ')+k for k,v in x['checks'].items()))
+                st.caption(f'日线评分截至 {x["analysis_date"]}；报价来源：{x["source"]}。')
+                st.write(' · '.join(('✓ ' if v else '✗ ')+k for k,v in x['checks'].items()) if x['fresh'] else '非有效盘中行情，入场条件不评估。')
                 st.caption('形态状态：'+r.get('tracker_state','—')+' · 锁定日期：'+str(r.get('locked','—')))
                 st.write('收缩幅度：'+(' / '.join(f'{p["depth"]:.1f}%' for p in r['pairs']) or '未识别'))
                 st.write(f'ATR相对值 {fmt(r["atr_ratio"])} · 布林带相对值 {fmt(r["bbw_ratio"])} · VWAP {fmt(x["vwap"])}')
@@ -965,13 +983,16 @@ def render_plan(expected,now,market_open,params):
         if live.empty: st.warning('暂无完整行情'); return
     except Exception as e: st.error(f'行情读取失败：{e}'); return
     stamp=live.index[-1]; cal=mcal.get_calendar('NYSE').schedule(start_date=stamp.date(),end_date=stamp.date()); end=min(stamp+pd.Timedelta(minutes=minutes),cal.market_close.iloc[0]); age=(now-end).total_seconds()/60
-    price=float(live.Close.iloc[-1]); fresh=bool(market_open and stamp.date()==now.date() and 0<=age<=minutes+5)
+    price=float(live.Close.iloc[-1]); official_close=not market_open and now>=cal.market_close.iloc[0] and pd.Timestamp(stamp.date())==pd.Timestamp(expected) and data[t].index[-1]==pd.Timestamp(expected)
+    if official_close: price=float(data[t].Close.iloc[-1])
+    fresh=bool(market_open and stamp.date()==now.date() and 0<=age<=minutes+5)
     raw=data[t] if mode=='波段交易' else live
     if len(raw)<30: st.warning('所选周期有效K线不足'); return
     sup,res,atr=local_zones(raw,price,label)
     micro_s,micro_r,_=local_zones(raw,price,label,major=False)
     if not np.isfinite(atr) or atr<=0: st.warning('波动率数据不足'); return
     st.metric(t+' '+NAMES.get(t,''),f'${price:.2f}')
+    st.caption('价格口径：日线收盘' if official_close else '价格口径：完整分钟线参考，非正式收盘')
     st.caption(f'Yahoo Finance · 最近完整{minutes}分钟K线结束 {stamp_ct(end)} · '+(f'距今 {age:.1f} 分钟（非逐笔实时）' if market_open else '常规交易已结束 / 尚未开始，仅供复盘'))
     if market_open and not fresh: st.warning('行情过期，暂停新信号。')
     # Build plans from levels known before the trigger bar, not from its own high/low.
@@ -1078,7 +1099,7 @@ def render_plan(expected,now,market_open,params):
 @st.cache_data(ttl=120,show_spinner=False,max_entries=20)
 def extended_quote(t):
     import yfinance as yf
-    q=yf.Ticker(t).history(period='5d',interval='5m',prepost=True,auto_adjust=True,timeout=10)
+    q=yf.Ticker(t).history(period='5d',interval='5m',prepost=True,auto_adjust=False,timeout=10)
     if q.empty: return None
     q.index=q.index.tz_convert(NY); now=pd.Timestamp.now(tz=NY); q=q[q.index+pd.Timedelta(minutes=5)<=now]; cal=mcal.get_calendar('NYSE').schedule(start_date=now.date(),end_date=now.date())
     if q.empty or cal.empty: return None
